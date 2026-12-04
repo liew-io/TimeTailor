@@ -163,10 +163,17 @@
                   </div>
                 </div>
                 <div class="space-y-1.5">
-                  <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1" for="task-duration">Duration (min)</label>
-                  <div class="relative">
-                    <input type="number" id="task-duration" min="1" max="1440" value="60" required aria-label="Duration in minutes" class="w-full px-5 py-3.5 bg-black/[0.02] border border-black/[0.06] rounded-2xl text-sm text-gray-900 font-medium">
-                  </div>
+                  <fieldset>
+                    <legend class="text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1 mb-1.5">Duration</legend>
+                    <div class="grid grid-cols-2 gap-2">
+                      <label class="text-xs text-gray-600">Hours
+                        <input type="number" id="duration-hours" min="0" max="24" value="1" required class="w-full rounded-xl bg-gray-100 p-2">
+                      </label>
+                      <label class="text-xs text-gray-600">Minutes
+                        <input type="number" id="duration-minutes" min="0" max="59" value="0" required class="w-full rounded-xl bg-gray-100 p-2">
+                      </label>
+                    </div>
+                  </fieldset>
                 </div>
               </div>
 
@@ -201,12 +208,9 @@
                 <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Location</label>
                 <div class="relative">
                   <i data-lucide="map-pin" class="w-4 h-4 text-gray-400 absolute left-4.5 top-1/2 -translate-y-1/2"></i>
-                  <input type="text" id="task-location" list="location-presets" placeholder="e.g., UTS Library"
+                  <input type="text" id="task-location" autocomplete="off" placeholder="Search for a place or address" aria-label="Task location" aria-controls="task-location-results"
                          class="w-full pl-11 pr-5 py-3.5 bg-black/[0.02] border border-black/[0.06] rounded-2xl focus:ring-2 focus:ring-blue-500/20 focus:border-[#0071E3] focus:bg-white outline-none text-sm text-gray-900 font-medium transition-all duration-200" required>
-                  <datalist id="location-presets">
-                    <option value="University of Technology Sarawak, Sibu"></option>
-                    <option value="UTS Library, Sibu"></option>
-                  </datalist>
+                  <div id="task-location-results" class="hidden mt-1 rounded-xl border bg-white"></div>
                 </div>
               </div>
 
@@ -269,11 +273,21 @@
             </div>
             <div class="mt-4 grid gap-3 sm:grid-cols-2 text-xs font-semibold text-gray-700">
               <label class="grid gap-1">Starting location
-                <input id="starting-location" type="text" placeholder="Home address or place" class="rounded-lg bg-gray-100 p-2">
+                <input id="starting-location" type="text" autocomplete="off" aria-controls="starting-location-results" placeholder="Search for a place or address" class="rounded-lg bg-gray-100 p-2">
               </label>
               <label class="grid gap-1">Fallback drive time (min)
                 <input id="fallback-drive" type="number" min="1" max="600" value="15" class="rounded-lg bg-gray-100 p-2">
               </label>
+            </div>
+            <div id="starting-location-results" class="hidden mt-1 rounded-xl border bg-white"></div>
+            <div class="mt-3 space-y-2 text-xs">
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="use-gps" class="rounded-lg bg-sky-50 px-3 py-2 font-semibold text-sky-800">Use current location (GPS)</button>
+                <button type="button" id="save-home" class="rounded-lg bg-gray-100 px-3 py-2 font-semibold">Save as home</button>
+                <button type="button" id="save-favorite" class="rounded-lg bg-gray-100 px-3 py-2 font-semibold">Add to favorites</button>
+              </div>
+              <div id="saved-addresses" class="space-y-1"></div>
+              <p id="location-feedback" class="text-gray-600" role="status"></p>
             </div>
             <div id="departure-advice" class="hidden mt-5 rounded-2xl bg-sky-50 p-4 text-sm text-sky-950"></div>
             <div class="pt-6 flex-1 relative z-10">
@@ -412,6 +426,251 @@
       lucide.createIcons();
     });
 
+    const originInput = document.getElementById('starting-location');
+    const locationFeedback = document.getElementById('location-feedback');
+    const exactPlaces = new Map();
+    const sibuCenter = {lat: 2.29, lng: 111.83};
+    const nearbyPresets = ['University of Technology Sarawak, Sibu', 'UTS Library, Sibu'];
+    const searchResets = [];
+    let nearbyPosition;
+    let locationContext = 0;
+    let mapsPromise;
+
+    function loadMaps() {
+      if (window.google?.maps?.importLibrary) return Promise.resolve();
+      mapsPromise ??= new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}&v=weekly`;
+        script.async = true;
+        script.onload = resolve;
+        script.onerror = () => {
+          script.remove();
+          reject(new Error('Google Maps could not be loaded.'));
+        };
+        document.head.appendChild(script);
+      }).catch(error => {
+        mapsPromise = undefined;
+        throw error;
+      });
+      return mapsPromise;
+    }
+
+    function parseCoordinates(value) {
+      const match = value.match(/^(-?\d+(?:\.\d+)?),\s*(-?\d+(?:\.\d+)?)$/);
+      if (!match) return null;
+      const [, latitude, longitude] = match;
+      const lat = Number(latitude), lng = Number(longitude);
+      return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? {lat, lng} : null;
+    }
+
+    const addressKey = () => `timetailor.addresses.v1.${currentUser?.uid ?? 'demo'}`;
+
+    function readAddresses() {
+      try {
+        const data = JSON.parse(localStorage.getItem(addressKey()));
+        return {
+          home: typeof data?.home === 'string' ? data.home : '',
+          favorites: Array.isArray(data?.favorites) ? data.favorites.filter(value => typeof value === 'string').slice(0, 3) : []
+        };
+      } catch {
+        return {home: '', favorites: []};
+      }
+    }
+
+    function setOrigin(address) {
+      searchResets[1]();
+      originInput.value = address;
+      originInput.dispatchEvent(new Event('change'));
+    }
+
+    function loadSavedAddresses() {
+      const saved = readAddresses();
+      const list = document.getElementById('saved-addresses');
+      list.replaceChildren();
+      const entries = [...(saved.home ? [['Home', saved.home]] : []),
+        ...saved.favorites.map((address, index) => [`Favorite ${index + 1}`, address])];
+      for (const [label, address] of entries) {
+        const row = document.createElement('div');
+        row.className = 'flex gap-2 items-center';
+        const use = document.createElement('button');
+        use.type = 'button';
+        use.className = 'min-w-0 flex-1 rounded-lg bg-gray-100 p-2 text-left break-words';
+        use.textContent = `${label} · ${address}`;
+        use.addEventListener('click', () => {
+          setOrigin(address);
+          locationFeedback.textContent = `${label} selected.`;
+        });
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'p-2 text-rose-700';
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', `Remove ${label}`);
+        remove.addEventListener('click', () => {
+          const latest = readAddresses();
+          if (label === 'Home') latest.home = '';
+          else latest.favorites = latest.favorites.filter(value => value !== address);
+          writeAddresses(latest, `${label} removed.`);
+        });
+        row.append(use, remove);
+        list.append(row);
+      }
+      return saved;
+    }
+
+    function writeAddresses(addresses, message) {
+      try {
+        localStorage.setItem(addressKey(), JSON.stringify(addresses));
+        loadSavedAddresses();
+        locationFeedback.textContent = message;
+      } catch {
+        locationFeedback.textContent = 'This browser could not save the address.';
+      }
+    }
+
+    function saveAddress(asHome) {
+      const address = originInput.value.trim();
+      if (!address) {
+        locationFeedback.textContent = 'Enter or select a starting address first.';
+        originInput.focus();
+        return;
+      }
+      const saved = readAddresses();
+      if (asHome) {
+        saved.home = address;
+      } else {
+        if (saved.favorites.some(value => value.toLowerCase() === address.toLowerCase())) {
+          locationFeedback.textContent = 'This address is already in your favorites.';
+          return;
+        }
+        if (saved.favorites.length >= 3) {
+          locationFeedback.textContent = 'Remove a favorite before adding another. You can save up to three.';
+          return;
+        }
+        saved.favorites.push(address);
+      }
+      writeAddresses(saved, asHome ? 'Home saved on this browser.' : 'Favorite saved on this browser.');
+    }
+
+    function clearLocationContext() {
+      locationContext++;
+      nearbyPosition = undefined;
+      exactPlaces.clear();
+      locationFeedback.textContent = '';
+      for (const reset of searchResets) reset();
+      document.getElementById('saved-addresses').replaceChildren();
+    }
+
+    document.getElementById('save-home').addEventListener('click', () => saveAddress(true));
+    document.getElementById('save-favorite').addEventListener('click', () => saveAddress(false));
+    document.getElementById('use-gps').addEventListener('click', () => {
+      if (!window.isSecureContext || !navigator.geolocation) {
+        locationFeedback.textContent = 'GPS requires a secure page and a browser with location support.';
+        return;
+      }
+      const context = locationContext;
+      const previousOrigin = originInput.value;
+      locationFeedback.textContent = 'Requesting your current location…';
+      navigator.geolocation.getCurrentPosition(({coords}) => {
+        if (context !== locationContext) return;
+        nearbyPosition = {lat: coords.latitude, lng: coords.longitude};
+        if (originInput.value === previousOrigin) {
+          setOrigin(`${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`);
+          locationFeedback.textContent = 'GPS set as the starting point. Address search now favors nearby places.';
+        } else {
+          locationFeedback.textContent = 'Address search now favors places near your GPS location.';
+        }
+      }, error => {
+        if (context !== locationContext) return;
+        locationFeedback.textContent = error.code === 1
+          ? 'Location access was denied. Allow it in browser settings or enter an address.'
+          : 'GPS location is unavailable. Try again or enter an address.';
+      }, {enableHighAccuracy: true, maximumAge: 60000, timeout: 12000});
+    });
+
+    function attachAddressSearch(id) {
+      const input = document.getElementById(id);
+      const results = document.getElementById(`${id}-results`);
+      let revision = 0;
+      let timer;
+
+      function close() {
+        revision++;
+        clearTimeout(timer);
+        results.replaceChildren();
+        results.classList.add('hidden');
+      }
+
+      function show(options) {
+        results.replaceChildren();
+        for (const {address, placeId} of options) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.className = 'block w-full border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-sky-50 focus:bg-sky-50';
+          button.textContent = address;
+          button.addEventListener('click', () => {
+            if (placeId) exactPlaces.set(address, placeId);
+            input.value = address;
+            close();
+            input.dispatchEvent(new Event('change', {bubbles: true}));
+            input.focus();
+          });
+          results.append(button);
+        }
+        results.classList.toggle('hidden', !options.length);
+      }
+
+      input.addEventListener('input', () => {
+        close();
+        const query = input.value.trim();
+        if (!query || parseCoordinates(query)) return;
+        const saved = readAddresses();
+        const local = [...new Set([saved.home, ...saved.favorites, ...nearbyPresets])]
+          .filter(address => address.toLowerCase().includes(query.toLowerCase()))
+          .map(address => ({address}));
+        show(local);
+        if (!GOOGLE_MAPS_API_KEY || query.length < 2) return;
+        const current = revision;
+        timer = setTimeout(async () => {
+          try {
+            await loadMaps();
+            const {AutocompleteSuggestion} = await google.maps.importLibrary('places');
+            if (current !== revision) return;
+            const {suggestions} = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
+              input: query,
+              region: 'my',
+              locationBias: {center: nearbyPosition ?? sibuCenter, radius: 30000}
+            });
+            if (current !== revision) return;
+            const options = new Map(local.map(option => [option.address, option]));
+            for (const {placePrediction} of suggestions) {
+              if (!placePrediction) continue;
+              const address = placePrediction.text.toString();
+              options.set(address, {address, placeId: placePrediction.placeId});
+            }
+            show([...options.values()].slice(0, 8));
+          } catch {
+            if (current === revision) {
+              locationFeedback.textContent = 'Live address search is unavailable. You can still enter an address.';
+            }
+          }
+        }, 300);
+      });
+      input.addEventListener('keydown', event => {
+        if (event.key === 'Escape') close();
+        if (event.key === 'ArrowDown' && results.firstElementChild) {
+          event.preventDefault();
+          results.firstElementChild.focus();
+        }
+      });
+      document.addEventListener('pointerdown', event => {
+        if (event.target !== input && !results.contains(event.target)) close();
+      });
+      searchResets.push(close);
+    }
+
+    attachAddressSearch('task-location');
+    attachAddressSearch('starting-location');
+
     window.toggleFixedTimeInput = function(checkbox) {
       document.getElementById('fixed-time-container').classList.toggle('hidden', !checkbox.checked);
       document.getElementById('flex-window').classList.toggle('hidden', checkbox.checked);
@@ -464,6 +723,7 @@
       document.getElementById('user-display').innerText = 'Not logged in';
       document.getElementById('starting-location').value = '';
       cancelEdit();
+      clearLocationContext();
       resetPlanningRun();
     }
 
@@ -487,6 +747,7 @@
       document.getElementById('app-section').classList.remove('hidden');
       document.getElementById('logout-btn').classList.remove('hidden');
       document.getElementById('user-display').innerText = 'Sample day · changes are temporary';
+      loadSavedAddresses();
       renderQueue();
       window.runAutoPackEngine();
     };
@@ -505,6 +766,9 @@
       const roleBadge = document.getElementById('role-badge');
 
       if (user) {
+        clearLocationContext();
+        const saved = loadSavedAddresses();
+        document.getElementById('starting-location').value = saved.home;
         authSection.classList.add('hidden');
         appSection.classList.remove('hidden');
         logoutBtn.classList.remove('hidden');
@@ -571,19 +835,22 @@
       
       const title = document.getElementById('task-title').value.trim();
       const category = document.getElementById('task-category').value;
-      const duration = Number(document.getElementById('task-duration').value);
-      const location = document.getElementById('task-location').value;
+      const duration = Number(document.getElementById('duration-hours').value) * 60 +
+        Number(document.getElementById('duration-minutes').value);
+      const location = document.getElementById('task-location').value.trim();
       const isFixed = document.getElementById('is-fixed-time').checked;
       const startTime = isFixed ? document.getElementById('task-start-time').value : null;
       const priority = Number(document.getElementById('task-priority').value);
 
       const taskData = {
-        title, category, duration, location, isFixed, startTime, priority,
+        title, category, duration, location, locationPlaceId: exactPlaces.get(location) ?? null, isFixed, startTime, priority,
         date: (editingTaskId && currentTaskQueue.find(task => task.id === editingTaskId)?.date) || document.getElementById('schedule-date').value || localDateString(),
         windowStart: isFixed ? null : document.getElementById('task-window-start').value,
         windowEnd: isFixed ? null : document.getElementById('task-window-end').value,
         updatedAt: Date.now()
       };
+      if (duration < 1 || duration > 1440) return alert('Set a duration between 1 minute and 24 hours.');
+      if (!location) return alert('Enter a location.');
       if (!title) return alert('Enter a commitment title.');
       if (isFixed && !startTime) return alert('Choose a fixed start time.');
       if (!isFixed && taskData.windowStart && taskData.windowEnd && timeToMinutes(taskData.windowStart) > timeToMinutes(taskData.windowEnd)) return alert('Latest start must be at or after Available From.');
@@ -614,7 +881,8 @@
       
       document.getElementById('task-title').value = task.title;
       document.getElementById('task-category').value = task.category;
-      document.getElementById('task-duration').value = task.duration;
+      document.getElementById('duration-hours').value = Math.floor(task.duration / 60);
+      document.getElementById('duration-minutes').value = task.duration % 60;
       document.getElementById('task-location').value = task.location;
       document.getElementById('task-priority').value = task.priority || 2;
       document.getElementById('task-window-start').value = task.windowStart || '08:00';
@@ -644,6 +912,7 @@
     window.cancelEdit = function() {
       editingTaskId = null;
       document.getElementById('task-form').reset();
+      searchResets[0]();
       document.getElementById('fixed-time-container').classList.add('hidden');
       document.getElementById('flex-window').classList.remove('hidden');
       document.getElementById('is-fixed-time').checked = false;
@@ -772,24 +1041,19 @@
     const routeKey = (from, to) => JSON.stringify([from, to].map(location => location.trim().toLowerCase()));
     const sibuTime = (date, minute) => new Date(`${date}T00:00:00+08:00`).getTime() + minute * 60000;
 
-    async function loadRouteMatrix(locations, departureTime) {
+    async function loadRouteMatrix(locations, departureTime, tasks) {
       const routes = new Map();
       if (!GOOGLE_MAPS_API_KEY || locations.length < 2) return routes;
-      if (!window.google?.maps?.importLibrary) {
-        await new Promise((resolve, reject) => {
-          const script = document.createElement('script');
-          script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}&v=weekly`;
-          script.async = true;
-          script.onload = resolve;
-          script.onerror = () => reject(new Error('Google Maps could not be loaded.'));
-          document.head.appendChild(script);
-        });
-      }
+      await loadMaps();
       const [{RouteMatrix}, {Place}] = await Promise.all([
         google.maps.importLibrary('routes'), google.maps.importLibrary('places')
       ]);
       if (locations.length > 50) throw new Error('Google Routes supports up to 50 address/Place waypoints per request.');
       const places = await Promise.all(locations.map(async address => {
+        const coordinates = parseCoordinates(address);
+        if (coordinates) return coordinates;
+        const placeId = exactPlaces.get(address) ?? tasks.find(task => task.location === address && task.locationPlaceId)?.locationPlaceId;
+        if (placeId) return new Place({id: placeId});
         const {places: matches} = await Place.searchByText({textQuery:address, region:'MY', maxResultCount:1, fields:['id','location']});
         if (!matches?.[0]) throw new Error(`Google Places could not resolve “${address}”.`);
         return matches[0];
@@ -928,7 +1192,7 @@
         try {
           if (!demoMode && sibuTime(date, end) > Date.now()) {
             const locations = [...new Set([origin, ...tasks.map(task => task.location?.trim())].filter(Boolean))];
-            run.routes = await loadRouteMatrix(locations, trafficTime);
+            run.routes = await loadRouteMatrix(locations, trafficTime, tasks);
           }
         } catch (error) {
           run.routeWarning = 'Maps lookup failed. Departure times use your fallback drive time and the arrival buffer.';

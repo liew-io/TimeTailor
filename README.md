@@ -20,6 +20,12 @@ Enter the report time and delay duration on a generated plan. Recovery retains a
 
 ## Travel estimates
 
+Enter task duration as hours and minutes. Existing records still use total minutes internally.
+
+Save one home address and up to three favorites from the starting-location controls. Addresses are stored in this browser for each account. GPS uses browser permission on HTTPS or localhost and supplies both the starting coordinates and a bias for nearby search. Sibu is the default search area before GPS is used.
+
+Both location fields show matching saved addresses and campus presets as you type. With a valid Google Maps browser key and Places API (New), they also show live nearby place suggestions after two characters. Select a suggestion to fill the full address. Manual entry remains available.
+
 Enter a starting location to include the first commute. Later trips start at the location of the previous activity. Recommended departure is the scheduled start of the travel block; it reserves estimated driving time plus a 15-minute arrival buffer. The first commute can precede the planning hours. The fallback drive time is editable and defaults to 15 minutes.
 
 For traffic-aware driving estimates, configure `GOOGLE_MAPS_API_KEY` in `index.html` with Maps JavaScript API, Places API (New) and Routes API. Restrict the browser key to the deployment referrers and required APIs. The app uses a traffic-aware driving matrix for one reference departure time near the first fixed commitment, and shows that reference in Malaysia time. It can show traffic-related slowdowns when Google supplies a non-traffic baseline. Unexpected delays may exceed the buffer, and the app does not identify individual incidents. Missing route data and sample days use the labeled fallback. Use Auto Pack to update the plan and traffic forecast.
