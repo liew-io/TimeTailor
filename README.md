@@ -1,23 +1,35 @@
 # TimeTailor
 
-TimeTailor is a student day-planning prototype based on the approved TRF. It packs flexible tasks around fixed class and work commitments, considers locations and transit buffers, and offers a delay rescheduler and baseline comparison.
+TimeTailor is a daily planner for working students at the University of Technology Sarawak (UTS). It schedules flexible commitments around classes and work shifts, accounts for travel and rest, and replans the remainder of the day after a delay.
 
 ## Run
 
-Open `index.html` through a local web server (for example, VS Code Live Server). Firebase Authentication and Realtime Database must be enabled for the Firebase project configured in `index.html`; the Realtime Database rules must allow each authenticated student to read and write their own `tasks/{uid}` and `users/{uid}` records.
+From the project directory, run `python3 -m http.server 3000` and open `http://localhost:3000/`.
 
-## Google Maps transit times
+Choose **Try a sample day** to exercise the timetable, delay recovery and algorithm comparison with an editable example. The sample is temporary and never writes to Firebase. For saved plans, enable Email/Password authentication and Realtime Database in the Firebase project configured in `index.html`. Database rules must allow each signed-in student to read and write their own `tasks/{uid}` and `users/{uid}` records.
 
-To enable route-based travel estimates, set `GOOGLE_MAPS_API_KEY` in `index.html` to a browser key for a Google Cloud project with Maps JavaScript API, Places API (New), and Routes API enabled. Restrict the key to the deployed site's HTTP referrers and the required APIs, and set an appropriate quota/billing limit. The app resolves entered locations with Places Text Search, then requests transit route matrices in batches. Without a configured key (or when the route service is unavailable), it clearly labels the 15-minute different-location buffer as an estimate. The Google Routes matrix has a 100-element limit for transit requests.
+Run the scheduling regression tests with `node --test`.
 
-## Scheduling behavior
+## Scheduling model
 
-- Fixed commitments are treated as timetable anchors. The engine reports overlaps, out-of-day anchors, impossible anchor-to-anchor transit, and tasks it cannot fit.
-- Flexible tasks have a priority, deadline, earliest available time, and latest start. The hybrid engine splits the day at fixed anchors, uses a 15-minute-unit dynamic program to select a high-value subset in each gap, then greedily orders and places the selected tasks. Priority-First and Earliest Deadline First are separate list-scheduling baselines that try tasks in their respective ranking order without the DP subset-selection step.
-- The schedule inserts a 15-minute rest break after 180 minutes of scheduled flexible work. Transit buffers are displayed as separate timeline entries.
-- The delay action adds 30 minutes to the first fixed anchor and rebuilds the schedule. The benchmark compares the hybrid engine with Priority-First and Earliest Deadline First under the same fixed commitments and transit model.
-- The comparison reports fixed-anchor conflicts, missed deadlines, unplaced tasks, travel time, idle time, and flexible-task packing rate. Packing rate is scheduled flexible tasks divided by all flexible tasks. Unplaced tasks are shown separately from missed deadlines.
+- **RO1 — Planning inputs.** Select one date and a same-day planning horizon. Record fixed commitments with a start time and duration. Flexible commitments use duration, priority, deadline, location and an available start window. The latest start is inclusive, and each task must finish by its deadline and within the planning hours. Locations accept free text.
+- **RO2 — Greedy-DP and delay recovery.** Fixed commitments split the day into gaps. For each gap, the engine first constructs a feasible greedy schedule in priority order, breaking ties by window close. It then compares alternatives in that same order by taking or skipping each task. The DP state tracks the task index, finish minute, location and flexible work since the previous break. The engine prefers higher total priority, then more tasks, then an earlier finish. It optimizes within the chosen order and gap. It does not search all task permutations or move tasks already assigned to earlier gaps. All methods check travel to the next fixed commitment and reserve 15 minutes of rest before another flexible task would take the block past 180 minutes of flexible work. A fixed commitment starts a new flexible-work block.
+- **RO3 — Matched comparison.** Priority-First and Earliest Deadline First (EDF) each make a single greedy pass within each gap, ordering by priority or earliest deadline respectively. All three methods use the same inputs and feasibility rules. They report fixed timetable conflicts, missed deadlines, unplaced tasks, scheduled travel and rest minutes, idle minutes and packing rate. Missed deadlines and unplaced tasks are counted separately. Packing rate is placed flexible tasks divided by all flexible tasks. Idle time is unallocated time inside the selected planning horizon. Timings measure the scheduling function and exclude route lookup.
 
-## TRF scope notes
+Enter the report time and delay duration on a generated plan. Recovery retains activities that started before the report, reserves delay time from the end of any retained in-progress activity, and repacks the remaining flexible tasks. Fixed starts never move. If a delay makes a fixed commitment unreachable, the timeline shows the conflict. Each method recovers from its own initial schedule using the same delay input. The comparison presents initial and recovery results separately.
 
-This is a client-side prototype backed by Firebase. Task deadlines are time-of-day values for the selected schedule date. Travel uses Google Routes transit estimates when configured; otherwise it uses a labeled 15-minute different-location estimate. Idle time is the unallocated portion of the 08:00–22:00 planning horizon after scheduled tasks, fixed commitments, travel buffers, and breaks. The comparison is an in-app prototype benchmark and does not replace the reproducible scenario-based experiment or UAT described in the project proposal. The app does not yet represent a full multi-day academic calendar or institutional UAT results.
+## Travel estimates
+
+Enter task duration as hours and minutes. Existing records still use total minutes internally.
+
+Save one home address and up to three favorites from the starting-location controls. Addresses are stored in this browser for each account. GPS uses browser permission on HTTPS or localhost and supplies both the starting coordinates and a bias for nearby search. Sibu is the default search area before GPS is used.
+
+Both location fields show matching saved addresses and campus presets as you type. With a valid Google Maps browser key and Places API (New), they also show live nearby place suggestions after two characters. Select a suggestion to fill the full address. Manual entry remains available.
+
+Enter a starting location to include the first commute. Later trips start at the location of the previous activity. Recommended departure is the scheduled start of the travel block; it reserves estimated driving time plus a 15-minute arrival buffer. The first commute can precede the planning hours. The fallback drive time is editable and defaults to 15 minutes.
+
+For traffic-aware driving estimates, configure `GOOGLE_MAPS_API_KEY` in `index.html` with Maps JavaScript API, Places API (New) and Routes API. Restrict the browser key to the deployment referrers and required APIs. The app uses a traffic-aware driving matrix for one reference departure time near the first fixed commitment, and shows that reference in Malaysia time. It can show traffic-related slowdowns when Google supplies a non-traffic baseline. Unexpected delays may exceed the buffer, and the app does not identify individual incidents. Missing route data and sample days use the labeled fallback. Use Auto Pack to update the plan and traffic forecast.
+
+## Research scope
+
+The sample case and regression tests use synthetic tasks. ATUS 2024 record selection, preprocessing, the planned semi-synthetic experiments and UTS participant UAT are separate research work. The comparison on the website evaluates the selected day under the supplied inputs.
