@@ -768,7 +768,7 @@
         }
         if (anchors[i].deadline && anchors[i].end > timeToMinutes(anchors[i].deadline)) errors.push(`${anchors[i].title}: fixed commitment ends after its deadline.`);
       }
-      if (errors.length) return {items: anchors, errors};
+      if (errors.length) return {items: anchors, errors, missed:dayTasks.filter(task => !task.isFixed)};
 
       const flexible = dayTasks.filter(task => !task.isFixed).map(task => ({
         ...task, earliest: timeToMinutes(task.windowStart) ?? DAY_START,
@@ -779,8 +779,9 @@
       else if (strategy === 'edf') flexible.sort((a, b) => a.due - b.due || (b.priority || 2) - (a.priority || 2));
       else flexible.sort((a, b) => a.due - b.due || (b.priority || 2) - (a.priority || 2) || b.duration - a.duration);
 
-      // Greedy-DP hybrid: anchors split the day into feasible gaps; a 0/1 DP
-      // selects the highest-value task subset per gap, then greedy ordering packs it.
+      // The hybrid uses a 0/1 DP to select a high-value subset per gap, then
+      // greedily places that subset. Priority-First and EDF use their own
+      // list-scheduling baselines and do not pass through the DP selection step.
       const boundaries = [{start: DAY_START, end: anchors[0]?.start ?? DAY_END, left: null, right: anchors[0] ?? null}];
       for (let i = 0; i < anchors.length - 1; i++) boundaries.push({start: anchors[i].end, end: anchors[i + 1].start, left: anchors[i], right: anchors[i + 1]});
       boundaries.push({start: anchors.at(-1)?.end ?? DAY_START, end: DAY_END, left: anchors.at(-1) ?? null, right: null});
@@ -791,24 +792,28 @@
         const previousPlace = scheduled.filter(item => item.end <= gap.start).at(-1) || gap.left;
         const nextPlace = gap.right;
         const capacity = Math.max(0, gap.end - gap.start);
-        // DP over 15-minute units; reserve conservative travel to/from this gap.
+        // DP over 15-minute units for the hybrid strategy only. Route time is
+        // estimated from the gap's previous place; actual sequential placement
+        // below still checks travel to each task and the next fixed anchor.
         const candidates = [...remaining.values()].filter(task => task.earliest < gap.end && task.latest >= gap.start);
-        const unit = 15, slots = Math.floor(capacity / unit);
-        const dp = Array.from({length: candidates.length + 1}, () => Array(slots + 1).fill(0));
-        for (let i = 1; i <= candidates.length; i++) {
-          const task = candidates[i - 1];
-          const travel = estimateTravel(previousPlace?.location, task.location);
-          const cost = Math.ceil((task.duration + travel) / unit);
-          const value = Math.max(1, (task.priority || 2) * 100 + Math.max(0, 22 * 60 - task.due) / 10);
-          for (let s = 0; s <= slots; s++) dp[i][s] = Math.max(dp[i - 1][s], s >= cost ? dp[i - 1][s - cost] + value : 0);
-        }
-        let s = slots, picked = [];
-        for (let i = candidates.length; i > 0; i--) {
-          if (dp[i][s] !== dp[i - 1][s]) {
-            const task = candidates[i - 1];
-            const travel = estimateTravel(previousPlace?.location, task.location);
-            s -= Math.ceil((task.duration + travel) / unit);
-            picked.push(task);
+        let picked = candidates;
+        if (strategy === 'hybrid') {
+          const unit = 15, slots = Math.floor(capacity / unit);
+          const dp = Array.from({length: candidates.length + 1}, () => Array(slots + 1).fill(0));
+          const costs = candidates.map(task => Math.ceil((task.duration + estimateTravel(previousPlace?.location, task.location)) / unit));
+          const values = candidates.map(task => Math.max(1, (task.priority || 2) * 100 + Math.max(0, 22 * 60 - task.due) / 10));
+          for (let i = 1; i <= candidates.length; i++) {
+            for (let s = 0; s <= slots; s++) {
+              dp[i][s] = Math.max(dp[i - 1][s], s >= costs[i - 1] ? dp[i - 1][s - costs[i - 1]] + values[i - 1] : 0);
+            }
+          }
+          let s = slots;
+          picked = [];
+          for (let i = candidates.length; i > 0; i--) {
+            if (dp[i][s] !== dp[i - 1][s]) {
+              picked.push(candidates[i - 1]);
+              s -= costs[i - 1];
+            }
           }
         }
         picked.sort((a, b) => strategy === 'edf' ? a.due - b.due : (b.priority || 2) - (a.priority || 2) || a.due - b.due);
@@ -840,13 +845,17 @@
 
     function scheduleMetrics(result, allTasks) {
       const taskItems = result.items.filter(item => item.type === 'task');
-      const deadlinesMissed = (result.missed?.length || 0) + result.items.filter(item => item.type === 'task' && item.deadline && item.end > timeToMinutes(item.deadline)).length;
+      const flexibleTasks = allTasks.filter(task => !task.isFixed);
+      const scheduledFlexible = taskItems.filter(item => !item.isFixed).length;
+      const missedDeadlineIds = new Set((result.missed || []).filter(task => task.deadline).map(task => task.id));
+      result.items.filter(item => item.type === 'task' && item.deadline && item.end > timeToMinutes(item.deadline)).forEach(item => missedDeadlineIds.add(item.id));
+      const unplaced = result.missed?.length || 0;
       const travel = result.items.filter(item => item.type === 'travel').reduce((sum, item) => sum + item.duration, 0);
       const breaks = result.items.filter(item => item.type === 'break').reduce((sum, item) => sum + item.duration, 0);
       const conflicts = result.errors.filter(error => error.includes('overlaps') || error.includes('Insufficient travel') || error.includes('outside')).length;
       const ordered = [...result.items].sort((a,b) => a.start-b.start);
       const idle = ordered.length ? Math.max(0, ordered[0].start - DAY_START) + ordered.slice(1).reduce((sum,item,index) => sum + Math.max(0, item.start - ordered[index].end), 0) + Math.max(0, DAY_END - ordered.at(-1).end) : DAY_END - DAY_START;
-      return {conflicts, missed:deadlinesMissed, travel, idle, packing:allTasks.length ? Math.round(taskItems.length / allTasks.length * 100) : 0, breaks};
+      return {conflicts, missed:missedDeadlineIds.size, unplaced, travel, idle, packing:flexibleTasks.length ? Math.round(scheduledFlexible / flexibleTasks.length * 100) : 0, breaks};
     }
 
     function renderSchedule(result, metrics, label = 'Greedy-DP optimized schedule') {
@@ -855,11 +864,11 @@
       const delayBtn = document.getElementById('delay-reschedule-btn');
       const compareBtn = document.getElementById('compare-baselines-btn');
       lastSchedule = result.items;
-      if (result.errors?.some(error => error.includes('overlaps') || error.includes('outside') || error.includes('Insufficient travel'))) {
+      const hasFixedConflict = result.errors?.some(error => error.includes('overlaps') || error.includes('outside') || error.includes('Insufficient travel'));
+      if (hasFixedConflict) {
         container.innerHTML = `<div class="rounded-2xl border border-rose-200 bg-rose-50 p-5 text-left"><p class="font-bold text-rose-800 mb-2">Fixed timetable conflict</p><ul class="text-sm text-rose-700 list-disc pl-5">${result.errors.map(error => `<li>${escapeHtml(error)}</li>`).join('')}</ul></div>`;
-        summary.classList.add('hidden'); delayBtn.classList.add('hidden'); compareBtn.classList.add('hidden'); return;
-      }
-      if (!result.items.length) { container.innerHTML = `<div class="p-4 rounded-xl bg-amber-50 text-amber-800 text-sm">${escapeHtml(result.errors?.[0] || 'No items could be scheduled.')}</div>`; summary.classList.add('hidden'); delayBtn.classList.add('hidden'); compareBtn.classList.add('hidden'); return; }
+      } else if (!result.items.length) { container.innerHTML = `<div class="p-4 rounded-xl bg-amber-50 text-amber-800 text-sm">${escapeHtml(result.errors?.[0] || 'No items could be scheduled.')}</div>`; summary.classList.add('hidden'); delayBtn.classList.add('hidden'); compareBtn.classList.add('hidden'); return; }
+      else {
       container.innerHTML = `<div class="space-y-3 text-left"><div class="text-xs uppercase tracking-wider font-bold text-gray-400 mb-3">${escapeHtml(label)}</div>${result.items.map(item => {
         const color = item.type === 'break' ? 'emerald' : item.type === 'travel' ? 'sky' : item.isFixed ? 'violet' : 'blue';
         const colorClasses = {emerald:'bg-emerald-400 text-emerald-700 bg-emerald-50',sky:'bg-sky-400 text-sky-700 bg-sky-50',violet:'bg-violet-400 text-violet-700 bg-violet-50',blue:'bg-blue-400 text-blue-700 bg-blue-50'}[color];
@@ -867,8 +876,12 @@
         const safeLocationArg = encodeURIComponent(item.location || '');
         return `<article class="flex gap-4 p-4 bg-white/80 rounded-2xl border border-black/[0.05]"><div class="w-14 shrink-0 text-xs font-bold text-gray-500 pt-1">${minutesToTime(item.start)}</div><div class="w-1 rounded-full ${colorClasses.split(' ')[0]}"></div><div class="min-w-0 flex-1"><div class="flex flex-wrap items-center gap-2"><p class="font-bold text-gray-900 text-sm">${escapeHtml(item.title)}</p><span class="text-[9px] uppercase tracking-wide px-2 py-1 rounded-full ${colorClasses.split(' ').slice(1).join(' ')}">${badge}</span>${item.delayed ? '<span class="text-[9px] px-2 py-1 rounded-full bg-amber-50 text-amber-700">Delayed</span>' : ''}</div><p class="text-xs text-gray-500 mt-1">${minutesToTime(item.start)}–${minutesToTime(item.end)} · ${item.duration} min${item.location ? ` · ${escapeHtml(item.location)}` : ''}${item.deadline ? ` · due ${escapeHtml(item.deadline)}` : ''}</p></div><button onclick="window.openNavModal(decodeURIComponent('${safeLocationArg}'))" class="text-xs text-blue-600 font-semibold self-center ${item.location && item.type === 'task' ? '' : 'hidden'}">Directions</button></article>`;
       }).join('')}</div>`;
-      summary.className = 'mt-5 grid grid-cols-2 sm:grid-cols-5 gap-2 text-center';
-      summary.innerHTML = [['Conflicts', metrics.conflicts],['Missed deadlines', metrics.missed],['Travel', `${metrics.travel}m`],['Idle', `${metrics.idle}m`],['Packed', `${metrics.packing}%`]].map(([title,value]) => `<div class="rounded-xl bg-black/[0.03] p-3"><div class="text-[10px] uppercase text-gray-400 font-bold">${title}</div><div class="text-sm font-bold mt-1">${value}</div></div>`).join('') + `<p class="col-span-full text-left text-[11px] text-gray-400 mt-1">Google Routes transit times are used when configured and available; otherwise, different-location travel uses a 15-minute estimate. Rest breaks: ${metrics.breaks} minutes.</p>`;
+      }
+      summary.className = 'mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-center';
+      const travelNote = GOOGLE_MAPS_API_KEY
+        ? 'Google Routes transit times are used when configured and available; otherwise, different-location travel uses a 15-minute estimate.'
+        : 'Google Maps is not configured; different-location travel uses a 15-minute estimate.';
+      summary.innerHTML = [['Conflicts', metrics.conflicts],['Missed deadlines', metrics.missed],['Unplaced tasks', metrics.unplaced],['Travel', `${metrics.travel}m`],['Idle', `${metrics.idle}m`],['Flexible tasks packed', `${metrics.packing}%`]].map(([title,value]) => `<div class="rounded-xl bg-black/[0.03] p-3"><div class="text-[10px] uppercase text-gray-400 font-bold">${title}</div><div class="text-sm font-bold mt-1">${value}</div></div>`).join('') + `<p class="col-span-full text-left text-[11px] text-gray-400 mt-1">Packing rate = scheduled flexible tasks / all flexible tasks. Unplaced tasks are reported separately. Idle time is unallocated time in the 08:00–22:00 planning horizon. ${travelNote} Rest breaks: ${metrics.breaks} minutes.</p>`;
       delayBtn.classList.remove('hidden'); compareBtn.classList.remove('hidden');
       lucide.createIcons();
     }
@@ -897,26 +910,29 @@
     window.rescheduleAfterDelay = async function() {
       const next = lastSchedule.find(item => item.type === 'task' && item.isFixed);
       if (!next) return alert('Add a fixed class or work shift to simulate an anchor delay.');
-      await loadRouteMatrix(currentTaskQueue);
-      const result = buildSchedule(currentTaskQueue, 'hybrid', {taskId:next.id, minutes:30});
+      await loadRouteMatrix(currentTaskQueue.filter(task => !task.date || task.date === document.getElementById('schedule-date').value));
+      const delay = {taskId:next.id, minutes:30};
+      const result = buildSchedule(currentTaskQueue, 'hybrid', delay);
       renderSchedule(result, scheduleMetrics(result, currentTaskQueue.filter(task => !task.date || task.date === document.getElementById('schedule-date').value)), 'Rescheduled after a 30-minute anchor delay');
+      await window.compareBaselines(delay);
     };
 
-    window.compareBaselines = async function() {
+    window.compareBaselines = async function(delay = null) {
       const date = document.getElementById('schedule-date').value;
       const tasks = currentTaskQueue.filter(task => !task.date || task.date === date);
       await loadRouteMatrix(tasks);
       const results = [
-        ['Hybrid Greedy-DP', buildSchedule(currentTaskQueue, 'hybrid')],
-        ['Priority-First baseline', buildSchedule(currentTaskQueue, 'priority')],
-        ['Earliest Deadline First baseline', buildSchedule(currentTaskQueue, 'edf')]
+        ['Hybrid Greedy-DP', buildSchedule(currentTaskQueue, 'hybrid', delay)],
+        ['Priority-First baseline', buildSchedule(currentTaskQueue, 'priority', delay)],
+        ['Earliest Deadline First baseline', buildSchedule(currentTaskQueue, 'edf', delay)]
       ];
       const rows = results.map(([name, result]) => {
         const m = scheduleMetrics(result, tasks);
-        return `<tr class="border-t border-black/[0.05]"><td class="py-2 pr-3 font-semibold">${name}</td><td class="py-2 px-2">${m.conflicts}</td><td class="py-2 px-2">${m.missed}</td><td class="py-2 px-2">${m.travel}m</td><td class="py-2 px-2">${m.idle}m</td><td class="py-2 pl-2">${m.packing}%</td></tr>`;
+        return `<tr class="border-t border-black/[0.05]"><td class="py-2 pr-3 font-semibold">${name}</td><td class="py-2 px-2">${m.conflicts}</td><td class="py-2 px-2">${m.missed}</td><td class="py-2 px-2">${m.unplaced}</td><td class="py-2 px-2">${m.travel}m</td><td class="py-2 px-2">${m.idle}m</td><td class="py-2 pl-2">${m.packing}%</td></tr>`;
       }).join('');
       document.getElementById('baseline-comparison')?.remove();
-      document.getElementById('schedule-summary').insertAdjacentHTML('beforeend', `<div id="baseline-comparison" class="col-span-full overflow-x-auto mt-3 p-4 rounded-2xl bg-indigo-50/70 text-left"><h3 class="text-sm font-bold text-indigo-900 mb-2">Evaluation benchmark</h3><table class="w-full text-[11px] text-indigo-900"><thead><tr><th class="text-left">Method</th><th>Conflicts</th><th>Missed</th><th>Travel</th><th>Idle</th><th>Packed</th></tr></thead><tbody>${rows}</tbody></table><p class="text-[10px] mt-2 text-indigo-700">Baseline results use the same fixed anchors, deadlines, and travel model for a comparable benchmark.</p></div>`);
+      const benchmarkTitle = delay ? 'Evaluation benchmark after 30-minute delay' : 'Evaluation benchmark: initial schedule';
+      document.getElementById('schedule-summary').insertAdjacentHTML('beforeend', `<div id="baseline-comparison" class="col-span-full overflow-x-auto mt-3 p-4 rounded-2xl bg-indigo-50/70 text-left"><h3 class="text-sm font-bold text-indigo-900 mb-2">${benchmarkTitle}</h3><table class="w-full text-[11px] text-indigo-900"><thead><tr><th class="text-left">Method</th><th>Conflicts</th><th>Missed deadlines</th><th>Unplaced</th><th>Travel</th><th>Idle</th><th>Flexible tasks packed</th></tr></thead><tbody>${rows}</tbody></table><p class="text-[10px] mt-2 text-indigo-700">All methods use the same fixed commitments, task windows, deadlines, travel estimates${delay ? ', and 30-minute delay to the same fixed commitment' : ''}. Priority-First and EDF place tasks in their ranking order; only Greedy-DP uses the dynamic-programming subset selection step.</p></div>`);
     };
 
   </script>

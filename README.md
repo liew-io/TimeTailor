@@ -13,10 +13,11 @@ To enable route-based travel estimates, set `GOOGLE_MAPS_API_KEY` in `index.html
 ## Scheduling behavior
 
 - Fixed commitments are treated as timetable anchors. The engine reports overlaps, out-of-day anchors, impossible anchor-to-anchor transit, and tasks it cannot fit.
-- Flexible tasks have a priority, deadline, earliest available time, and latest start. The hybrid engine splits the day at fixed anchors, uses a 15-minute-unit dynamic program to select a feasible subset in each gap, then greedily orders and places the selected tasks.
+- Flexible tasks have a priority, deadline, earliest available time, and latest start. The hybrid engine splits the day at fixed anchors, uses a 15-minute-unit dynamic program to select a high-value subset in each gap, then greedily orders and places the selected tasks. Priority-First and Earliest Deadline First are separate list-scheduling baselines that try tasks in their respective ranking order without the DP subset-selection step.
 - The schedule inserts a 15-minute rest break after 180 minutes of scheduled flexible work. Transit buffers are displayed as separate timeline entries.
 - The delay action adds 30 minutes to the first fixed anchor and rebuilds the schedule. The benchmark compares the hybrid engine with Priority-First and Earliest Deadline First under the same fixed commitments and transit model.
+- The comparison reports fixed-anchor conflicts, missed deadlines, unplaced tasks, travel time, idle time, and flexible-task packing rate. Packing rate is scheduled flexible tasks divided by all flexible tasks. Unplaced tasks are shown separately from missed deadlines.
 
 ## TRF scope notes
 
-This is a client-side prototype backed by Firebase. Task deadlines are time-of-day values for the selected schedule date. Travel uses Google Routes transit estimates when configured; otherwise it uses the labeled fallback estimate. The current comparison reports conflicts, missed tasks/deadlines, estimated travel time, idle time, and packing rate. It does not yet represent a full multi-day academic calendar or institutional UAT results.
+This is a client-side prototype backed by Firebase. Task deadlines are time-of-day values for the selected schedule date. Travel uses Google Routes transit estimates when configured; otherwise it uses a labeled 15-minute different-location estimate. Idle time is the unallocated portion of the 08:00–22:00 planning horizon after scheduled tasks, fixed commitments, travel buffers, and breaks. The comparison is an in-app prototype benchmark and does not replace the reproducible scenario-based experiment or UAT described in the project proposal. The app does not yet represent a full multi-day academic calendar or institutional UAT results.
