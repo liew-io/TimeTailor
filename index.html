@@ -197,6 +197,25 @@
               </div>
 
               <div class="p-4 bg-black/[0.02] rounded-2xl border border-black/[0.04]">
+                <label for="repeat-weekly" class="flex items-center gap-2 text-xs font-semibold text-gray-700 cursor-pointer">
+                  <input type="checkbox" id="repeat-weekly" onchange="window.toggleWeeklyRepeat(this)" class="w-4 h-4 rounded text-[#0071E3]">
+                  Repeat every week
+                </label>
+                <div id="repeat-days-panel" class="hidden mt-3 border-t border-black/[0.05] pt-3">
+                  <p class="mb-2 text-[11px] text-gray-500">Choose the days this commitment repeats. It starts on the selected schedule date.</p>
+                  <div class="grid grid-cols-4 gap-2 text-xs">
+                    <label class="flex items-center gap-1.5"><input type="checkbox" name="repeat-day" value="1"> Monday</label>
+                    <label class="flex items-center gap-1.5"><input type="checkbox" name="repeat-day" value="2"> Tuesday</label>
+                    <label class="flex items-center gap-1.5"><input type="checkbox" name="repeat-day" value="3"> Wednesday</label>
+                    <label class="flex items-center gap-1.5"><input type="checkbox" name="repeat-day" value="4"> Thursday</label>
+                    <label class="flex items-center gap-1.5"><input type="checkbox" name="repeat-day" value="5"> Friday</label>
+                    <label class="flex items-center gap-1.5"><input type="checkbox" name="repeat-day" value="6"> Saturday</label>
+                    <label class="flex items-center gap-1.5"><input type="checkbox" name="repeat-day" value="7"> Sunday</label>
+                  </div>
+                </div>
+              </div>
+
+              <div class="p-4 bg-black/[0.02] rounded-2xl border border-black/[0.04]">
                 <div class="flex items-center justify-between">
                   <label for="is-fixed-time" class="text-xs font-semibold text-gray-700 cursor-pointer select-none flex items-center gap-2">
                     <i data-lucide="lock" class="w-3.5 h-3.5 text-gray-400"></i> Strict Schedule
@@ -271,6 +290,19 @@
                 </button>
               </div>
             </div>
+
+            <section aria-label="Weekly planner" class="mt-4 rounded-2xl border border-black/[0.05] bg-black/[0.015] p-3">
+              <div class="mb-2 flex items-center justify-between">
+                <h3 class="text-xs font-bold text-gray-700">Weekly planner</h3>
+                <div class="flex items-center gap-2">
+                  <button type="button" id="previous-week" aria-label="Previous week" class="rounded-lg px-2 py-1 text-gray-600 hover:bg-white">‹</button>
+                  <p id="week-range" class="min-w-28 text-center text-[11px] font-semibold text-gray-500"></p>
+                  <button type="button" id="next-week" aria-label="Next week" class="rounded-lg px-2 py-1 text-gray-600 hover:bg-white">›</button>
+                </div>
+              </div>
+              <div id="week-strip" class="grid grid-cols-7 gap-1.5"></div>
+              <p id="week-day-summary" class="mt-2 text-[11px] text-gray-500" aria-live="polite"></p>
+            </section>
             
             <div class="flex flex-wrap gap-4 pt-4 text-xs font-semibold text-gray-700">
               <label>Day starts <input type="time" id="planning-start" value="08:00" class="ml-1 rounded-lg bg-gray-100 p-2"></label>
@@ -423,13 +455,76 @@
       const now = new Date();
       return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
     };
+    const dateFromString = value => {
+      const [year, month, day] = value.split('-').map(Number);
+      return new Date(year, month - 1, day, 12);
+    };
+    const dateToString = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const addDays = (date, days) => {
+      const next = new Date(date);
+      next.setDate(next.getDate() + days);
+      return next;
+    };
+    const isoWeekday = date => ((dateFromString(date).getDay() + 6) % 7) + 1;
+    const repeatDaysOf = task => Array.isArray(task.repeatDays)
+      ? task.repeatDays.map(Number)
+      : task.repeatDays && typeof task.repeatDays === 'object' ? Object.values(task.repeatDays).map(Number) : [];
+    const appliesToDate = (task, date) => {
+      const repeatDays = repeatDaysOf(task);
+      if (repeatDays.length) return date >= (task.recurrenceStartDate || task.date || '0000-01-01') && repeatDays.includes(isoWeekday(date));
+      return !task.date || task.date === date;
+    };
+    const tasksForDate = date => currentTaskQueue.filter(task => appliesToDate(task, date));
+
+    function renderWeeklyNavigation() {
+      const selectedDate = document.getElementById('schedule-date').value || localDateString();
+      const selected = dateFromString(selectedDate);
+      const monday = addDays(selected, -((selected.getDay() + 6) % 7));
+      const dates = Array.from({length: 7}, (_, index) => addDays(monday, index));
+      const strip = document.getElementById('week-strip');
+      const dayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      const startLabel = monday.toLocaleDateString('en-MY', {day: 'numeric', month: 'short'});
+      const endLabel = dates[6].toLocaleDateString('en-MY', {day: 'numeric', month: 'short', year: 'numeric'});
+      document.getElementById('week-range').textContent = `${startLabel} – ${endLabel}`;
+      strip.innerHTML = dates.map((date, index) => {
+        const dateValue = dateToString(date);
+        const dayTasks = tasksForDate(dateValue);
+        const isSelected = dateValue === selectedDate;
+        return `<button type="button" data-date="${dateValue}" aria-pressed="${isSelected}" class="min-w-0 rounded-xl border px-1 py-2 text-center transition ${isSelected ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-transparent bg-white/70 text-gray-600 hover:border-gray-200'}">
+          <span class="block text-[10px] font-bold">${dayNames[index]}</span>
+          <span class="my-0.5 block text-sm font-bold">${date.getDate()}</span>
+          <span class="block truncate text-[9px]">${dayTasks.length} ${dayTasks.length === 1 ? 'item' : 'items'}</span>
+        </button>`;
+      }).join('');
+      const currentTasks = tasksForDate(selectedDate);
+      const recurringCount = currentTasks.filter(task => repeatDaysOf(task).length).length;
+      const weekdayName = selected.toLocaleDateString('en-MY', {weekday: 'long'});
+      const fullDate = selected.toLocaleDateString('en-MY', {day: 'numeric', month: 'long', year: 'numeric'});
+      document.getElementById('week-day-summary').textContent = `${weekdayName}, ${fullDate} · ${currentTasks.length} ${currentTasks.length === 1 ? 'commitment' : 'commitments'}${recurringCount ? ` · ${recurringCount} weekly ${recurringCount === 1 ? 'repeat' : 'repeats'}` : ''}. Select a day, then choose Auto Pack to view its schedule.`;
+    }
 
     document.addEventListener("DOMContentLoaded", () => {
       const today = localDateString();
       const dateInput = document.getElementById('schedule-date');
       if (dateInput) dateInput.value = today;
+      renderWeeklyNavigation();
       lucide.createIcons();
     });
+    document.getElementById('week-strip').addEventListener('click', event => {
+      const dayButton = event.target.closest('button[data-date]');
+      if (!dayButton) return;
+      document.getElementById('schedule-date').value = dayButton.dataset.date;
+      renderWeeklyNavigation();
+      resetPlanningRun();
+    });
+    for (const [id, offset] of [['previous-week', -7], ['next-week', 7]]) {
+      document.getElementById(id).addEventListener('click', () => {
+        const dateInput = document.getElementById('schedule-date');
+        dateInput.value = dateToString(addDays(dateFromString(dateInput.value || localDateString()), offset));
+        renderWeeklyNavigation();
+        resetPlanningRun();
+      });
+    }
 
     const originInput = document.getElementById('starting-location');
     const locationFeedback = document.getElementById('location-feedback');
@@ -680,6 +775,9 @@
       document.getElementById('fixed-time-container').classList.toggle('hidden', !checkbox.checked);
       document.getElementById('flex-window').classList.toggle('hidden', checkbox.checked);
     };
+    window.toggleWeeklyRepeat = function(checkbox) {
+      document.getElementById('repeat-days-panel').classList.toggle('hidden', !checkbox.checked);
+    };
 
     window.handleRegister = async function() {
       const email = document.getElementById('auth-email').value;
@@ -847,10 +945,17 @@
       const startTime = isFixed ? document.getElementById('task-start-time').value : null;
       const priority = Number(document.getElementById('task-priority').value);
       const deadline = document.getElementById('task-deadline').value;
+      const repeatsWeekly = document.getElementById('repeat-weekly').checked;
+      const selectedRepeatDays = [...document.querySelectorAll('input[name="repeat-day"]:checked')].map(input => Number(input.value));
+      const existingTask = currentTaskQueue.find(task => task.id === editingTaskId);
+      const selectedDate = document.getElementById('schedule-date').value || localDateString();
+      if (repeatsWeekly && !selectedRepeatDays.length) return alert('Choose at least one day for this weekly commitment.');
 
       const taskData = {
         title, category, duration, location, locationPlaceId: exactPlaces.get(location) ?? null, isFixed, startTime, priority, deadline,
-        date: (editingTaskId && currentTaskQueue.find(task => task.id === editingTaskId)?.date) || document.getElementById('schedule-date').value || localDateString(),
+        date: repeatsWeekly ? null : (existingTask && !repeatDaysOf(existingTask).length ? existingTask.date || selectedDate : selectedDate),
+        repeatDays: repeatsWeekly ? selectedRepeatDays : null,
+        recurrenceStartDate: repeatsWeekly ? (repeatDaysOf(existingTask || {}).length ? existingTask.recurrenceStartDate || selectedDate : selectedDate) : null,
         windowStart: isFixed ? null : document.getElementById('task-window-start').value,
         windowEnd: isFixed ? null : document.getElementById('task-window-end').value,
         updatedAt: Date.now()
@@ -894,6 +999,10 @@
       document.getElementById('task-location').value = task.location;
       document.getElementById('task-priority').value = task.priority || 2;
       document.getElementById('task-deadline').value = task.deadline || '20:00';
+      const repeatDays = repeatDaysOf(task);
+      document.getElementById('repeat-weekly').checked = repeatDays.length > 0;
+      document.getElementById('repeat-days-panel').classList.toggle('hidden', !repeatDays.length);
+      document.querySelectorAll('input[name="repeat-day"]').forEach(input => { input.checked = repeatDays.includes(Number(input.value)); });
       document.getElementById('task-window-start').value = task.windowStart || '08:00';
       document.getElementById('task-window-end').value = task.windowEnd || '20:00';
       document.getElementById('is-fixed-time').checked = task.isFixed;
@@ -922,6 +1031,7 @@
       editingTaskId = null;
       document.getElementById('task-form').reset();
       searchResets[0]();
+      document.getElementById('repeat-days-panel').classList.add('hidden');
       document.getElementById('fixed-time-container').classList.add('hidden');
       document.getElementById('flex-window').classList.remove('hidden');
       document.getElementById('is-fixed-time').checked = false;
@@ -981,6 +1091,7 @@
 
     function renderQueue() {
       resetPlanningRun();
+      renderWeeklyNavigation();
       const queueEl = document.getElementById('task-queue');
       const countEl = document.getElementById('queue-count');
       const clearBtn = document.getElementById('clear-all-btn');
@@ -1001,6 +1112,11 @@
       queueEl.innerHTML = currentTaskQueue.map(t => {
         const isEditing = t.id === editingTaskId;
         const bgClass = isEditing ? 'bg-amber-500/10 border-amber-500/30 ring-1 ring-amber-500/20' : 'bg-white/80 border-black/[0.05] hover:border-black/[0.1] hover:bg-white';
+        const repeatDays = repeatDaysOf(t);
+        const repeatNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+        const scheduleLabel = repeatDays.length
+          ? `Every ${repeatDays.sort((a, b) => a - b).map(day => repeatNames[day - 1]).join(', ')} · from ${escapeHtml(t.recurrenceStartDate || t.date || 'selected date')}`
+          : escapeHtml(t.date || 'Any date');
         
         return `
         <div class="${bgClass} p-4 rounded-2xl border flex items-center justify-between transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md hover:shadow-black/[0.02] group">
@@ -1013,7 +1129,7 @@
               <span class="flex items-center gap-1"><i data-lucide="map-pin" class="w-3 h-3"></i> ${escapeHtml(t.location)}</span>
               <span class="w-1 h-1 rounded-full bg-gray-300"></span>
               <span class="flex items-center gap-1"><i data-lucide="clock" class="w-3 h-3"></i> ${t.duration}m</span>
-              <span class="w-1 h-1 rounded-full bg-gray-300"></span><span>Priority ${t.priority || 2} · Due ${escapeHtml(t.deadline ? formatClock(t.deadline) : 'No deadline')} · ${escapeHtml(t.date || 'Any date')}</span>
+              <span class="w-1 h-1 rounded-full bg-gray-300"></span><span>Priority ${t.priority || 2} · Due ${escapeHtml(t.deadline ? formatClock(t.deadline) : 'No deadline')} · ${scheduleLabel}</span>
             </div>
           </div>
           <div class="flex items-center gap-1 flex-shrink-0 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
@@ -1150,7 +1266,10 @@
     }
 
     for (const id of ['schedule-date', 'planning-start', 'planning-end', 'starting-location', 'fallback-drive']) {
-      document.getElementById(id).addEventListener('change', resetPlanningRun);
+      document.getElementById(id).addEventListener('change', () => {
+        if (id === 'schedule-date') renderWeeklyNavigation();
+        resetPlanningRun();
+      });
     }
 
     function evaluate(run, recovery) {
@@ -1167,7 +1286,7 @@
       const date = document.getElementById('schedule-date').value;
       const start = timeToMinutes(document.getElementById('planning-start').value);
       const end = timeToMinutes(document.getElementById('planning-end').value);
-      const tasks = currentTaskQueue.filter(task => !task.date || task.date === date);
+      const tasks = tasksForDate(date);
       resetPlanningRun();
       const feedback = document.getElementById('schedule-feedback');
       if (!date || start === null || end === null || start >= end) {
