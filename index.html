@@ -1185,7 +1185,8 @@
         const task = tasks.find(item => item.location === label);
         const direct = parseCoordinates(label);
         // ORS place search can resolve this campus label to a distant place. Pin the Sibu campus.
-        const canonical = label.trim().toLowerCase() === 'university of technology sarawak, sibu'
+        const canonicalPlace = label.trim().toLowerCase();
+        const canonical = ['university of technology sarawak, sibu', 'uts library, sibu'].includes(canonicalPlace)
           ? [111.84576, 2.34123]
           : null;
         return {
