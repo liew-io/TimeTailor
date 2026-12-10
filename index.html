@@ -963,7 +963,7 @@
       if (repeatsWeekly && !selectedRepeatDays.length) return alert('Choose at least one day for this weekly commitment.');
 
       const taskData = {
-        title, category, duration, location, locationCoordinates: exactPlaces.get(location) ?? (existingTask?.location === location ? existingTask.locationCoordinates : null), isFixed, startTime, priority, deadline,
+        title, category, duration, location, locationCoordinates: exactPlaces.get(location) ?? (existingTask?.location === location ? existingTask.locationCoordinates : null) ?? null, isFixed, startTime, priority, deadline,
         date: repeatsWeekly ? null : (existingTask && !repeatDaysOf(existingTask).length ? existingTask.date || selectedDate : selectedDate),
         repeatDays: repeatsWeekly ? selectedRepeatDays : null,
         recurrenceStartDate: repeatsWeekly ? (repeatDaysOf(existingTask || {}).length ? existingTask.recurrenceStartDate || selectedDate : selectedDate) : null,
