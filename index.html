@@ -662,23 +662,21 @@
         return;
       }
       const context = locationContext;
-      const previousOrigin = originInput.value;
       locationFeedback.textContent = 'Requesting your current location…';
       navigator.geolocation.getCurrentPosition(({coords}) => {
         if (context !== locationContext) return;
         nearbyPosition = {lat: coords.latitude, lng: coords.longitude};
-        if (originInput.value === previousOrigin) {
-          setOrigin(`${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`);
-          locationFeedback.textContent = 'GPS set as the starting point. Address search now favors nearby places.';
-        } else {
-          locationFeedback.textContent = 'Address search now favors places near your GPS location.';
-        }
+        setOrigin(`${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`);
+        const accuracy = Number.isFinite(coords.accuracy) ? Math.round(coords.accuracy) : null;
+        locationFeedback.textContent = accuracy !== null && accuracy > 1000
+          ? `GPS set as the starting point, but its accuracy is only about ±${accuracy} m. Check your phone's location setting and try again.`
+          : `GPS set as the starting point${accuracy !== null ? ` (about ±${accuracy} m)` : ''}.`;
       }, error => {
         if (context !== locationContext) return;
         locationFeedback.textContent = error.code === 1
           ? 'Location access was denied. Allow it in browser settings or enter an address.'
           : 'GPS location is unavailable. Try again or enter an address.';
-      }, {enableHighAccuracy: true, maximumAge: 60000, timeout: 12000});
+      }, {enableHighAccuracy: true, maximumAge: 0, timeout: 20000});
     });
 
     function attachAddressSearch(id) {
@@ -943,7 +941,7 @@
       if (repeatsWeekly && !selectedRepeatDays.length) return alert('Choose at least one day for this weekly commitment.');
 
       const taskData = {
-        title, category, duration, location, locationCoordinates: exactPlaces.get(location) ?? existingTask?.locationCoordinates ?? null, isFixed, startTime, priority, deadline,
+        title, category, duration, location, locationCoordinates: exactPlaces.get(location) ?? (existingTask?.location === location ? existingTask.locationCoordinates : null), isFixed, startTime, priority, deadline,
         date: repeatsWeekly ? null : (existingTask && !repeatDaysOf(existingTask).length ? existingTask.date || selectedDate : selectedDate),
         repeatDays: repeatsWeekly ? selectedRepeatDays : null,
         recurrenceStartDate: repeatsWeekly ? (repeatDaysOf(existingTask || {}).length ? existingTask.recurrenceStartDate || selectedDate : selectedDate) : null,
