@@ -444,7 +444,9 @@
     let stopTaskListener;
     // Set this to the deployed Cloudflare Worker URL. Keep the ORS API key in the Worker secret only.
     const ROUTING_PROXY_URL = 'https://timetailor-routing.youheng5513.workers.dev';
-    const ARRIVAL_BUFFER = 15;
+    // Short trips need only a small margin; longer drives get a little more.
+    // Keep the margin proportional and capped so it does not dominate the route estimate.
+    const arrivalBufferFor = driveMinutes => Math.min(10, Math.max(3, Math.ceil(driveMinutes * 0.15)));
 
     const timeInputIds = ['task-window-start', 'task-window-end', 'task-deadline', 'task-start-time', 'planning-start', 'planning-end', 'delay-at'];
     for (const id of timeInputIds) {
@@ -1208,13 +1210,14 @@
         const source = estimate
           ? 'OpenRouteService road estimate · no live traffic'
           : 'Manual estimate';
+        const buffer = arrivalBufferFor(minutes);
         const departure = trip.start < 0 ? `${minutesToTime(trip.start + 1440)} (previous day)` : minutesToTime(trip.start);
         const passed = Date.now() > sibuTime(run.date, trip.start);
-        return `<li class="mt-3 border-t border-sky-200 pt-3"><p class="font-semibold">Leave by ${departure}${passed ? ' · time passed' : ''}</p><p>${escapeHtml(trip.from)} → ${escapeHtml(trip.location)} · planned arrival ${minutesToTime(trip.end - ARRIVAL_BUFFER)}</p><p class="text-xs mt-1">${source} · ${minutes} min driving + ${ARRIVAL_BUFFER} min buffer</p></li>`;
+        return `<li class="mt-3 border-t border-sky-200 pt-3"><p class="font-semibold">Leave by ${departure}${passed ? ' · time passed' : ''}</p><p>${escapeHtml(trip.from)} → ${escapeHtml(trip.location)} · planned arrival ${minutesToTime(trip.end - buffer)}</p><p class="text-xs mt-1">${source} · ${minutes} min driving + ${buffer} min arrival margin</p></li>`;
       }).join('');
       const originHelp = run.options.origin ? '' : '<p class="mt-2">Enter your starting location to include the first trip.</p>';
       const status = cards ? `<ul>${cards}</ul>` : `<p class="mt-2">${result.conflicts.length ? 'Resolve the timetable conflict to calculate remaining trips.' : 'No trips between distinct locations are scheduled.'}</p>`;
-      box.innerHTML = `<h3 class="font-bold">Recommended departures</h3>${originHelp}${status}<p class="mt-3 text-xs">Times are in Malaysia. Road estimates do not include live traffic. The buffer allows for unexpected delays. Run Auto Pack again to refresh.</p>`;
+      box.innerHTML = `<h3 class="font-bold">Recommended departures</h3>${originHelp}${status}<p class="mt-3 text-xs">Times are in Malaysia. Road estimates do not include live traffic. A small arrival margin scales with the drive (15%, minimum 3 minutes, maximum 10 minutes). Run Auto Pack again to refresh.</p>`;
     }
 
     function renderSchedule(result, metrics, label = 'Greedy-DP schedule') {
@@ -1305,7 +1308,8 @@
       const run = {date, tasks, fallback, routes: new Map(), options: {start, end, origin}};
       run.options.travel = (from, to) => {
         if (!from?.trim() || !to?.trim() || from.trim().toLowerCase() === to.trim().toLowerCase()) return 0;
-        return (run.routes.get(routeKey(from, to))?.minutes ?? fallback) + ARRIVAL_BUFFER;
+        const driveMinutes = run.routes.get(routeKey(from, to))?.minutes ?? fallback;
+        return driveMinutes + arrivalBufferFor(driveMinutes);
       };
       planningRun = run;
       try {
