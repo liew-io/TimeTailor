@@ -1184,9 +1184,13 @@
       const locationsWithCoordinates = locations.map(label => {
         const task = tasks.find(item => item.location === label);
         const direct = parseCoordinates(label);
+        // ORS place search can resolve this campus label to a distant place. Pin the Sibu campus.
+        const canonical = label.trim().toLowerCase() === 'university of technology sarawak, sibu'
+          ? [111.84576, 2.34123]
+          : null;
         return {
           label,
-          coordinates: exactPlaces.get(label) ?? task?.locationCoordinates ?? (direct ? [direct.lng, direct.lat] : null)
+          coordinates: canonical ?? exactPlaces.get(label) ?? task?.locationCoordinates ?? (direct ? [direct.lng, direct.lat] : null)
         };
       });
       const {durations} = await routeProxy('matrix', {
