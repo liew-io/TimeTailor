@@ -437,9 +437,8 @@
     let planningRun = null;
     let demoMode = false;
     let stopTaskListener;
-    // Set a restricted browser key after enabling Maps JavaScript API, Places API (New) and Routes API.
-    // Restrict the browser key by HTTP referrer and API before use.
-    const GOOGLE_MAPS_API_KEY = '';
+    // Set this to the deployed Cloudflare Worker URL. Keep the ORS API key in the Worker secret only.
+    const ROUTING_PROXY_URL = '';
     const ARRIVAL_BUFFER = 15;
 
     const formatClock = value => {
@@ -509,9 +508,9 @@
       const today = localDateString();
       const dateInput = document.getElementById('schedule-date');
       if (dateInput) dateInput.value = today;
-      document.getElementById('maps-status').textContent = GOOGLE_MAPS_API_KEY
-        ? 'Google Maps place suggestions and route estimates are enabled.'
-        : 'Google Maps is not configured. Place suggestions are disabled; travel uses the editable fallback drive time plus the 15-minute arrival buffer.';
+      document.getElementById('maps-status').textContent = ROUTING_PROXY_URL
+        ? 'Free OpenRouteService place search and road estimates are enabled. Estimates do not include live traffic.'
+        : 'Free road routing is not connected yet. Place search and routes use the editable fallback until the routing proxy is configured.';
       renderWeeklyNavigation();
       lucide.createIcons();
     });
@@ -539,25 +538,15 @@
     const searchResets = [];
     let nearbyPosition;
     let locationContext = 0;
-    let mapsPromise;
-
-    function loadMaps() {
-      if (window.google?.maps?.importLibrary) return Promise.resolve();
-      mapsPromise ??= new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(GOOGLE_MAPS_API_KEY)}&v=weekly`;
-        script.async = true;
-        script.onload = resolve;
-        script.onerror = () => {
-          script.remove();
-          reject(new Error('Google Maps could not be loaded.'));
-        };
-        document.head.appendChild(script);
-      }).catch(error => {
-        mapsPromise = undefined;
-        throw error;
+    async function routeProxy(path, options = {}) {
+      if (!ROUTING_PROXY_URL) throw new Error('The free routing proxy is not configured yet.');
+      const response = await fetch(`${ROUTING_PROXY_URL.replace(/\/$/, '')}/${path}`, {
+        ...options,
+        headers: {'Content-Type': 'application/json', ...(options.headers || {})}
       });
-      return mapsPromise;
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload.error || 'The routing service is unavailable.');
+      return payload;
     }
 
     function parseCoordinates(value) {
@@ -707,13 +696,13 @@
 
       function show(options) {
         results.replaceChildren();
-        for (const {address, placeId} of options) {
+        for (const {address, coordinates} of options) {
           const button = document.createElement('button');
           button.type = 'button';
           button.className = 'block w-full border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-sky-50 focus:bg-sky-50';
           button.textContent = address;
           button.addEventListener('click', () => {
-            if (placeId) exactPlaces.set(address, placeId);
+            if (coordinates) exactPlaces.set(address, coordinates);
             input.value = address;
             close();
             input.dispatchEvent(new Event('change', {bubbles: true}));
@@ -733,24 +722,17 @@
           .filter(address => address.toLowerCase().includes(query.toLowerCase()))
           .map(address => ({address}));
         show(local);
-        if (!GOOGLE_MAPS_API_KEY || query.length < 2) return;
+        if (!ROUTING_PROXY_URL || query.length < 2) return;
         const current = revision;
         timer = setTimeout(async () => {
           try {
-            await loadMaps();
-            const {AutocompleteSuggestion} = await google.maps.importLibrary('places');
             if (current !== revision) return;
-            const {suggestions} = await AutocompleteSuggestion.fetchAutocompleteSuggestions({
-              input: query,
-              region: 'my',
-              locationBias: {center: nearbyPosition ?? sibuCenter, radius: 30000}
-            });
+            const {features} = await routeProxy(`autocomplete?q=${encodeURIComponent(query)}`);
             if (current !== revision) return;
             const options = new Map(local.map(option => [option.address, option]));
-            for (const {placePrediction} of suggestions) {
-              if (!placePrediction) continue;
-              const address = placePrediction.text.toString();
-              options.set(address, {address, placeId: placePrediction.placeId});
+            for (const feature of features || []) {
+              if (!feature.label || !feature.coordinates) continue;
+              options.set(feature.label, {address: feature.label, coordinates: feature.coordinates});
             }
             show([...options.values()].slice(0, 8));
           } catch {
@@ -961,7 +943,7 @@
       if (repeatsWeekly && !selectedRepeatDays.length) return alert('Choose at least one day for this weekly commitment.');
 
       const taskData = {
-        title, category, duration, location, locationPlaceId: exactPlaces.get(location) ?? null, isFixed, startTime, priority, deadline,
+        title, category, duration, location, locationCoordinates: exactPlaces.get(location) ?? existingTask?.locationCoordinates ?? null, isFixed, startTime, priority, deadline,
         date: repeatsWeekly ? null : (existingTask && !repeatDaysOf(existingTask).length ? existingTask.date || selectedDate : selectedDate),
         repeatDays: repeatsWeekly ? selectedRepeatDays : null,
         recurrenceStartDate: repeatsWeekly ? (repeatDaysOf(existingTask || {}).length ? existingTask.recurrenceStartDate || selectedDate : selectedDate) : null,
@@ -1175,42 +1157,26 @@
     const routeKey = (from, to) => JSON.stringify([from, to].map(location => location.trim().toLowerCase()));
     const sibuTime = (date, minute) => new Date(`${date}T00:00:00+08:00`).getTime() + minute * 60000;
 
-    async function loadRouteMatrix(locations, departureTime, tasks) {
+    async function loadRouteMatrix(locations, tasks) {
       const routes = new Map();
-      if (!GOOGLE_MAPS_API_KEY || locations.length < 2) return routes;
-      await loadMaps();
-      const [{RouteMatrix}, {Place}] = await Promise.all([
-        google.maps.importLibrary('routes'), google.maps.importLibrary('places')
-      ]);
-      if (locations.length > 50) throw new Error('Google Routes supports up to 50 address/Place waypoints per request.');
-      const places = await Promise.all(locations.map(async address => {
-        const coordinates = parseCoordinates(address);
-        if (coordinates) return coordinates;
-        const placeId = exactPlaces.get(address) ?? tasks.find(task => task.location === address && task.locationPlaceId)?.locationPlaceId;
-        if (placeId) return new Place({id: placeId});
-        const {places: matches} = await Place.searchByText({textQuery:address, region:'MY', maxResultCount:1, fields:['id','location']});
-        if (!matches?.[0]) throw new Error(`Google Places could not resolve “${address}”.`);
-        return matches[0];
+      if (!ROUTING_PROXY_URL || locations.length < 2) return routes;
+      if (locations.length > 25) throw new Error('The free route service supports up to 25 locations per plan.');
+      const locationsWithCoordinates = locations.map(label => {
+        const task = tasks.find(item => item.location === label);
+        const direct = parseCoordinates(label);
+        return {
+          label,
+          coordinates: exactPlaces.get(label) ?? task?.locationCoordinates ?? (direct ? [direct.lng, direct.lat] : null)
+        };
+      });
+      const {durations} = await routeProxy('matrix', {
+        method: 'POST',
+        body: JSON.stringify({locations: locationsWithCoordinates})
+      });
+      durations?.forEach((row, i) => row?.forEach((seconds, j) => {
+        if (i === j || !Number.isFinite(seconds) || seconds < 0) return;
+        routes.set(routeKey(locations[i], locations[j]), {minutes: Math.ceil(seconds / 60)});
       }));
-      // Batch traffic-aware driving ETAs, up to 100 pairs per request.
-      for (let i = 0; i < locations.length; i += 10) {
-        for (let j = 0; j < locations.length; j += 10) {
-          const origins = places.slice(i, i + 10);
-          const destinations = places.slice(j, j + 10);
-          const {matrix} = await RouteMatrix.computeRouteMatrix({
-            origins, destinations, travelMode: 'DRIVING', routingPreference: 'TRAFFIC_AWARE_OPTIMAL', departureTime,
-            fields: ['durationMillis', 'staticDurationMillis', 'condition']
-          });
-          matrix.rows.forEach((row, rowIndex) => row.items.forEach((route, colIndex) => {
-            if (route.condition !== 'ROUTE_EXISTS' || !route.durationMillis) return;
-            const from = locations[i + rowIndex], to = locations[j + colIndex];
-            routes.set(routeKey(from, to), {
-              minutes: Math.ceil(route.durationMillis / 60000),
-              normal: route.staticDurationMillis ? Math.ceil(route.staticDurationMillis / 60000) : null
-            });
-          }));
-        }
-      }
       return routes;
     }
 
@@ -1221,18 +1187,16 @@
       const cards = trips.map(trip => {
         const estimate = run.routes.get(routeKey(trip.from, trip.location));
         const minutes = estimate?.minutes ?? run.fallback;
-        const slowdown = estimate?.normal == null ? null : estimate.minutes - estimate.normal;
         const source = estimate
-          ? `Traffic forecast${slowdown > 0 ? ` · about ${slowdown} min slower` : ''}`
-          : 'Manual estimate · no traffic data';
+          ? 'OpenRouteService road estimate · no live traffic'
+          : 'Manual estimate';
         const departure = trip.start < 0 ? `${minutesToTime(trip.start + 1440)} (previous day)` : minutesToTime(trip.start);
         const passed = Date.now() > sibuTime(run.date, trip.start);
         return `<li class="mt-3 border-t border-sky-200 pt-3"><p class="font-semibold">Leave by ${departure}${passed ? ' · time passed' : ''}</p><p>${escapeHtml(trip.from)} → ${escapeHtml(trip.location)} · planned arrival ${minutesToTime(trip.end - ARRIVAL_BUFFER)}</p><p class="text-xs mt-1">${source} · ${minutes} min driving + ${ARRIVAL_BUFFER} min buffer</p></li>`;
       }).join('');
       const originHelp = run.options.origin ? '' : '<p class="mt-2">Enter your starting location to include the first trip.</p>';
       const status = cards ? `<ul>${cards}</ul>` : `<p class="mt-2">${result.conflicts.length ? 'Resolve the timetable conflict to calculate remaining trips.' : 'No trips between distinct locations are scheduled.'}</p>`;
-      const forecast = run.routes.size ? ` Traffic forecast reference: ${escapeHtml(run.trafficTime.toLocaleString('en-MY', {timeZone:'Asia/Kuching', dateStyle:'medium', timeStyle:'short'}))}.` : '';
-      box.innerHTML = `<h3 class="font-bold">Recommended departures</h3>${originHelp}${status}<p class="mt-3 text-xs">Times are in Malaysia. The buffer allows for unexpected delays.${forecast} Run Auto Pack again to refresh.</p>`;
+      box.innerHTML = `<h3 class="font-bold">Recommended departures</h3>${originHelp}${status}<p class="mt-3 text-xs">Times are in Malaysia. Road estimates do not include live traffic. The buffer allows for unexpected delays. Run Auto Pack again to refresh.</p>`;
     }
 
     function renderSchedule(result, metrics, label = 'Greedy-DP schedule') {
@@ -1252,8 +1216,8 @@
       }).join('')}</div>`;
       summary.className = 'mt-5 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-center';
       const travelNote = planningRun.routes.size
-        ? 'Travel estimates use Google Routes where available; missing routes use the editable fallback plus the arrival buffer.'
-        : 'No Google route data is available for this plan; travel uses the editable fallback plus the arrival buffer.';
+        ? 'Travel estimates use OpenRouteService road routes without live traffic; missing routes use the editable fallback plus the arrival buffer.'
+        : 'No route data is available for this plan; travel uses the editable fallback plus the arrival buffer.';
       summary.innerHTML = [['Conflicts', metrics.conflicts],['Missed deadlines', metrics.missedDeadlines],['Unplaced tasks', metrics.unplaced],['Travel', `${metrics.travel}m`],['Idle', `${metrics.idle}m`],['Flexible tasks packed', `${metrics.packing}%`]].map(([title,value]) => `<div class="rounded-xl bg-black/[0.03] p-3"><div class="text-[10px] uppercase text-gray-400 font-bold">${title}</div><div class="text-sm font-bold mt-1">${value}</div></div>`).join('') + `<p class="col-span-full text-left text-[11px] text-gray-400 mt-1">Packing rate counts scheduled flexible tasks divided by all flexible tasks. Missed deadlines and unplaced tasks are reported separately. Idle is unallocated time inside the selected planning hours. ${travelNote} Rest breaks: ${metrics.breaks} minutes.</p>`;
       lucide.createIcons();
     }
@@ -1320,9 +1284,7 @@
         return;
       }
       const firstFixed = Math.min(...tasks.filter(task => task.isFixed).map(task => timeToMinutes(task.startTime) ?? end));
-      const reference = Number.isFinite(firstFixed) ? firstFixed - fallback - ARRIVAL_BUFFER : start;
-      const trafficTime = new Date(Math.max(Date.now() + 120000, sibuTime(date, reference)));
-      const run = {date, tasks, fallback, trafficTime, routes: new Map(), options: {start, end, origin}};
+      const run = {date, tasks, fallback, routes: new Map(), options: {start, end, origin}};
       run.options.travel = (from, to) => {
         if (!from?.trim() || !to?.trim() || from.trim().toLowerCase() === to.trim().toLowerCase()) return 0;
         return (run.routes.get(routeKey(from, to))?.minutes ?? fallback) + ARRIVAL_BUFFER;
@@ -1332,10 +1294,10 @@
         try {
           if (!demoMode && sibuTime(date, end) > Date.now()) {
             const locations = [...new Set([origin, ...tasks.map(task => task.location?.trim())].filter(Boolean))];
-            run.routes = await loadRouteMatrix(locations, trafficTime, tasks);
+            run.routes = await loadRouteMatrix(locations, tasks);
           }
         } catch (error) {
-          run.routeWarning = 'Maps lookup failed. Departure times use your fallback drive time and the arrival buffer.';
+          run.routeWarning = `${error.message || 'Route lookup failed.'} Departure times use your fallback drive time and the arrival buffer.`;
         }
         if (planningRun !== run) return;
         run.initial = evaluate(run);
