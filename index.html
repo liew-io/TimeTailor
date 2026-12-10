@@ -330,7 +330,6 @@
               </div>
               <div id="saved-addresses" class="space-y-1"></div>
               <p id="location-feedback" class="text-gray-600" role="status"></p>
-              <p id="maps-status" class="text-amber-800" role="status"></p>
             </div>
             <p id="demo-walkthrough" class="hidden mt-4 rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs leading-relaxed text-blue-900" role="status">Demo walkthrough: review the weekly planner, compare the three scheduling methods, then enter a delay and select Reschedule remaining tasks.</p>
             <div id="departure-advice" class="hidden mt-5 rounded-2xl bg-sky-50 p-4 text-sm text-sky-950"></div>
@@ -530,9 +529,6 @@
       const today = localDateString();
       const dateInput = document.getElementById('schedule-date');
       if (dateInput) dateInput.value = today;
-      document.getElementById('maps-status').textContent = ROUTING_PROXY_URL
-        ? 'Free OpenRouteService place search and road estimates are enabled. Estimates do not include live traffic.'
-        : 'Free road routing is not connected yet. Place search and routes use the editable fallback until the routing proxy is configured.';
       renderWeeklyNavigation();
       lucide.createIcons();
     });
