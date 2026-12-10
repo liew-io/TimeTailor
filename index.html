@@ -542,7 +542,7 @@
       if (!ROUTING_PROXY_URL) throw new Error('The free routing proxy is not configured yet.');
       const response = await fetch(`${ROUTING_PROXY_URL.replace(/\/$/, '')}/${path}`, {
         ...options,
-        headers: {'Content-Type': 'application/json', ...(options.headers || {})}
+        headers: {...(options.body ? {'Content-Type': 'application/json'} : {}), ...(options.headers || {})}
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || 'The routing service is unavailable.');
