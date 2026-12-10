@@ -24,11 +24,21 @@ Enter task duration as hours and minutes. Existing records still use total minut
 
 Save one home address and up to three favorites from the starting-location controls. Addresses are stored in this browser for each account. GPS uses browser permission on HTTPS or localhost and supplies both the starting coordinates and a bias for nearby search. Sibu is the default search area before GPS is used.
 
-Both location fields show matching saved addresses and campus presets as you type. With a valid Google Maps browser key and Places API (New), they also show live nearby place suggestions after two characters. Select a suggestion to fill the full address. Manual entry remains available.
+Both location fields show matching saved addresses and campus presets as you type. When the free routing proxy is configured, they also show OpenRouteService place suggestions after two characters. Select a suggestion to save its coordinates with the task. Manual entry remains available.
 
 Enter a starting location to include the first commute. Later trips start at the location of the previous activity. Recommended departure is the scheduled start of the travel block; it reserves estimated driving time plus a 15-minute arrival buffer. The first commute can precede the planning hours. The fallback drive time is editable and defaults to 15 minutes.
 
-For traffic-aware driving estimates, configure the empty `GOOGLE_MAPS_API_KEY` constant in `index.html` with Maps JavaScript API, Places API (New) and Routes API. Restrict the browser key to the deployment referrers and required APIs. Until configured, the interface clearly reports that place suggestions are unavailable and uses the editable fallback drive time plus a 15-minute arrival buffer. With a key configured, the app uses a traffic-aware driving matrix for one reference departure time near the first fixed commitment, and shows that reference in Malaysia time. It can show traffic-related slowdowns when Google supplies a non-traffic baseline. Unexpected delays may exceed the buffer, and the app does not identify individual incidents. Missing route data and sample days use the labeled fallback. Use Auto Pack to update the plan and traffic forecast.
+The project uses OpenRouteService (ORS) through a Cloudflare Worker so the ORS key is never included in this public repository. ORS estimates road travel time without live traffic; Waze can still be used for turn-by-turn navigation and current traffic. If route lookup is unavailable, TimeTailor uses the editable fallback drive time plus a 15-minute arrival buffer. The free route service supports up to 25 locations per plan. Sample days use the labeled fallback.
+
+### Configure the free routing proxy
+
+1. Create a Cloudflare account and keep the account on the Free plan; do not enable a paid Workers plan.
+2. Install Node.js and Wrangler, then from `cloudflare-worker` run `npx wrangler login` and `npx wrangler deploy`.
+3. In Cloudflare → Workers & Pages → `timetailor-routing` → Settings → Variables and Secrets, add a **Secret** named `ORS_API_KEY` and paste your key. Never add it as a plain variable or commit it to GitHub.
+4. Deploy the Worker again if prompted. Copy its `https://...workers.dev` URL.
+5. Set `ROUTING_PROXY_URL` in `index.html` to that Worker URL, commit the change, and let GitHub Pages redeploy.
+
+The Worker only accepts browser requests from the published GitHub Pages origin and local `http://localhost:3000`. The public source contains no ORS key. Do not share the key in chat, screenshots, or source files. If the key has ever been committed or shared, revoke it and create a replacement.
 
 ## Time input
 
