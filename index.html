@@ -30,6 +30,10 @@
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.12); border-radius: 99px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.25); }
+    @media (max-width: 640px) {
+      input:not([type="checkbox"]):not([type="radio"]), select, textarea { min-height: 44px; font-size: 16px; }
+      button { min-height: 44px; touch-action: manipulation; }
+    }
   </style>
 </head>
 <body class="text-[#1D1D1F] bg-[#F4F4F7] antialiased min-h-full selection:bg-blue-500/10 selection:text-blue-600 relative overflow-x-hidden">
@@ -42,8 +46,8 @@
 
   <!-- Header -->
   <header class="pro-glass sticky top-0 z-50 border-b border-black/[0.04]">
-    <div class="max-w-7xl mx-auto px-6 sm:px-8 h-18 flex items-center justify-between py-4">
-      <div class="flex items-center gap-3.5 group cursor-pointer">
+    <div class="max-w-7xl mx-auto px-4 sm:px-8 min-h-[4.5rem] flex items-center justify-between gap-3 py-3 sm:py-4">
+      <div class="min-w-0 flex items-center gap-3.5 group cursor-pointer">
         <div class="w-10 h-10 rounded-2xl bg-gradient-to-b from-[#1D1D1F] to-[#000000] text-white flex items-center justify-center shadow-lg shadow-black/10 group-hover:scale-105 transition-all duration-300 ring-1 ring-black/10">
           <i data-lucide="clock" class="w-5 h-5 text-white/90"></i>
         </div>
@@ -52,11 +56,11 @@
             TimeTailor
             <span id="role-badge" class="text-[9px] uppercase tracking-widest px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 font-extrabold ring-1 ring-blue-500/20 hidden">USER</span>
           </h1>
-          <p class="text-[11px] text-gray-400 font-medium tracking-wide">Autonomous Packing Portal</p>
+          <p class="text-[10px] sm:text-[11px] text-gray-400 font-medium tracking-wide">Autonomous Packing Portal</p>
         </div>
       </div>
-      <div id="auth-status-bar" class="flex items-center gap-4 text-sm">
-        <span id="user-display" class="text-gray-500 font-medium text-xs bg-black/[0.03] border border-black/[0.04] px-3.5 py-1.5 rounded-full backdrop-blur-md">Not logged in</span>
+      <div id="auth-status-bar" class="flex min-w-0 items-center gap-2 sm:gap-4 text-sm">
+        <span id="user-display" class="max-w-[42vw] sm:max-w-none truncate text-gray-500 font-medium text-[10px] sm:text-xs bg-black/[0.03] border border-black/[0.04] px-2.5 sm:px-3.5 py-1.5 rounded-full backdrop-blur-md">Not logged in</span>
         <button id="logout-btn" onclick="window.handleLogout()" class="hidden flex items-center gap-1.5 text-rose-500 hover:text-rose-600 hover:bg-rose-50 px-3.5 py-1.5 rounded-full transition-all duration-200 text-xs font-semibold border border-transparent hover:border-rose-100">
           <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Logout
         </button>
@@ -64,10 +68,10 @@
     </div>
   </header>
 
-  <main class="max-w-7xl mx-auto px-6 sm:px-8 py-10 relative z-10">
+  <main class="max-w-7xl mx-auto px-4 sm:px-8 py-6 sm:py-10 relative z-10">
     
     <!-- Auth Section -->
-    <section id="auth-section" class="max-w-sm mx-auto pro-card p-10 rounded-[2.5rem] border border-white/80 ring-1 ring-black/[0.03] space-y-8 mt-12">
+    <section id="auth-section" class="max-w-sm mx-auto pro-card p-6 sm:p-10 rounded-[2rem] sm:rounded-[2.5rem] border border-white/80 ring-1 ring-black/[0.03] space-y-7 sm:space-y-8 mt-6 sm:mt-12">
       <div class="text-center space-y-2">
         <div class="inline-flex justify-center items-center w-16 h-16 rounded-3xl bg-gradient-to-b from-blue-50 to-indigo-50/50 border border-blue-100/50 mb-3 shadow-inner">
           <i data-lucide="sparkles" class="w-7 h-7 text-[#0071E3]"></i>
@@ -98,7 +102,7 @@
     <div id="app-section" class="hidden space-y-8 animate-fade-in">
       
       <!-- Admin Panel -->
-      <section id="admin-panel" class="hidden pro-card border border-white/80 ring-1 ring-black/[0.03] p-7 rounded-[2.5rem]">
+      <section id="admin-panel" class="hidden pro-card border border-white/80 ring-1 ring-black/[0.03] p-4 sm:p-7 rounded-[2rem] sm:rounded-[2.5rem]">
         <div class="flex items-center justify-between mb-6 px-2">
           <div class="flex items-center gap-3">
             <div class="p-2.5 bg-black/[0.04] rounded-2xl">
@@ -125,13 +129,13 @@
         </div>
       </section>
 
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-8">
         
         <!-- Left Column: Form & Queue -->
-        <section class="lg:col-span-5 flex flex-col gap-8">
+        <section class="lg:col-span-5 flex flex-col gap-4 sm:gap-8">
           
           <!-- Add Task Form -->
-          <div class="pro-card border border-white/80 ring-1 ring-black/[0.03] p-8 rounded-[2.5rem] transition-all duration-300">
+          <div class="pro-card border border-white/80 ring-1 ring-black/[0.03] p-5 sm:p-8 rounded-[1.75rem] sm:rounded-[2.5rem] transition-all duration-300">
             
             <div class="flex items-center justify-between mb-7">
               <h2 id="form-title" class="text-lg font-bold text-gray-900 tracking-tight flex items-center gap-2">
@@ -149,7 +153,7 @@
                        class="w-full px-5 py-3.5 bg-black/[0.02] border border-black/[0.06] rounded-2xl focus:ring-2 focus:ring-blue-500/20 focus:border-[#0071E3] focus:bg-white outline-none text-sm text-gray-900 font-medium transition-all duration-200" required>
               </div>
               
-              <div class="grid grid-cols-2 gap-4">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div class="space-y-1.5">
                   <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Category</label>
                   <div class="relative">
@@ -186,14 +190,14 @@
                 </div>
               </div>
 
-              <div id="flex-window" class="grid grid-cols-2 gap-4">
-                <div class="space-y-1.5"><label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Available From</label><input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter time in 24-hour HH:MM format, for example 08:30." aria-label="Available from (24-hour HH:MM)" id="task-window-start" value="08:00" placeholder="HH:MM" class="w-full px-4 py-3 bg-black/[0.02] border border-black/[0.06] rounded-2xl text-sm"></div>
-                <div class="space-y-1.5"><label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Latest Start</label><input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter time in 24-hour HH:MM format, for example 20:00." aria-label="Latest start (24-hour HH:MM)" id="task-window-end" value="20:00" placeholder="HH:MM" class="w-full px-4 py-3 bg-black/[0.02] border border-black/[0.06] rounded-2xl text-sm"></div>
+              <div id="flex-window" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="space-y-1.5"><label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Available From</label><input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter four digits, for example 0830. The colon is inserted automatically." aria-label="Available from (24-hour HH:MM)" id="task-window-start" value="08:00" placeholder="HH:MM" class="w-full px-4 py-3 bg-black/[0.02] border border-black/[0.06] rounded-2xl text-sm"></div>
+                <div class="space-y-1.5"><label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Latest Start</label><input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter four digits, for example 2030. The colon is inserted automatically." aria-label="Latest start (24-hour HH:MM)" id="task-window-end" value="20:00" placeholder="HH:MM" class="w-full px-4 py-3 bg-black/[0.02] border border-black/[0.06] rounded-2xl text-sm"></div>
               </div>
 
               <div class="space-y-1.5">
                 <label for="task-deadline" class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Deadline</label>
-                <input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter time in 24-hour HH:MM format, for example 20:00." aria-label="Deadline (24-hour HH:MM)" id="task-deadline" value="20:00" placeholder="HH:MM" required class="w-full px-4 py-3 bg-black/[0.02] border border-black/[0.06] rounded-2xl text-sm">
+                <input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter four digits, for example 2030. The colon is inserted automatically." aria-label="Deadline (24-hour HH:MM)" id="task-deadline" value="20:00" placeholder="HH:MM" required class="w-full px-4 py-3 bg-black/[0.02] border border-black/[0.06] rounded-2xl text-sm">
               </div>
 
               <div class="p-4 bg-black/[0.02] rounded-2xl border border-black/[0.04]">
@@ -223,8 +227,9 @@
                   <input type="checkbox" id="is-fixed-time" onchange="window.toggleFixedTimeInput(this)" class="w-4 h-4 text-[#0071E3] bg-white border-gray-300 rounded-md focus:ring-0 cursor-pointer transition-all">
                 </div>
                 <div id="fixed-time-container" class="hidden pt-3.5 mt-3.5 border-t border-black/[0.05]">
-                  <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">Fixed start time (24-hour HH:MM)</label><input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter time in 24-hour HH:MM format, for example 14:00." aria-label="Fixed start time (24-hour HH:MM)" id="task-start-time" value="14:00" placeholder="HH:MM"
+                  <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider mb-2">Fixed start time (24-hour HH:MM)</label><input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter four digits, for example 1430. The colon is inserted automatically." aria-label="Fixed start time (24-hour HH:MM)" id="task-start-time" value="14:00" placeholder="HH:MM"
                          class="w-full px-4 py-2.5 bg-white border border-black/[0.08] rounded-xl text-sm font-semibold text-gray-900 focus:ring-2 focus:ring-blue-500/20 focus:border-[#0071E3] outline-none transition-all duration-200">
+                  <p class="mt-2 text-[11px] text-gray-500">On a phone, type four digits such as 1430; it will appear as 14:30.</p>
                 </div>
               </div>
 
@@ -250,7 +255,7 @@
           </div>
 
           <!-- Task Queue -->
-          <div class="pro-card border border-white/80 ring-1 ring-black/[0.03] p-8 rounded-[2.5rem] flex flex-col min-h-[280px]">
+          <div class="pro-card border border-white/80 ring-1 ring-black/[0.03] p-5 sm:p-8 rounded-[1.75rem] sm:rounded-[2.5rem] flex flex-col min-h-[280px]">
             <div class="flex items-center justify-between mb-5 px-1">
               <h3 class="font-bold text-gray-900 tracking-tight text-lg">
                 Upcoming Queue
@@ -271,7 +276,7 @@
 
         <!-- Right Column: Itinerary -->
         <section class="lg:col-span-7">
-          <div class="pro-card border border-white/80 ring-1 ring-black/[0.03] p-8 rounded-[2.5rem] min-h-[750px] flex flex-col h-full relative overflow-hidden">
+          <div class="pro-card border border-white/80 ring-1 ring-black/[0.03] p-5 sm:p-8 rounded-[1.75rem] sm:rounded-[2.5rem] min-h-[520px] sm:min-h-[750px] flex flex-col h-full relative overflow-hidden">
             
             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-6 border-b border-black/[0.05]">
               <div>
@@ -280,7 +285,7 @@
                 </h2>
                 <p class="text-xs text-gray-400 mt-1 font-medium">Greedy-DP spatio-temporal task packing</p>
               </div>
-              <div class="flex items-center gap-2.5 bg-black/[0.03] p-1.5 rounded-2xl border border-black/[0.02]">
+              <div class="flex flex-wrap items-center justify-between gap-2.5 bg-black/[0.03] p-1.5 rounded-2xl border border-black/[0.02]">
                 <div class="flex items-center gap-2 px-3 py-1.5">
                   <i data-lucide="calendar" class="w-4 h-4 text-gray-400"></i>
                   <input type="date" lang="en-US" id="schedule-date" class="bg-transparent text-xs font-bold text-gray-800 outline-none cursor-pointer">
@@ -304,9 +309,9 @@
               <p id="week-day-summary" class="mt-2 text-[11px] text-gray-500" aria-live="polite"></p>
             </section>
             
-            <div class="flex flex-wrap gap-4 pt-4 text-xs font-semibold text-gray-700">
-              <label>Day starts (24-hour HH:MM) <input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter time in 24-hour HH:MM format, for example 08:00." aria-label="Day starts (24-hour HH:MM)" id="planning-start" value="08:00" placeholder="HH:MM" class="ml-1 rounded-lg bg-gray-100 p-2"></label>
-              <label>Day ends (24-hour HH:MM) <input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter time in 24-hour HH:MM format, for example 22:00." aria-label="Day ends (24-hour HH:MM)" id="planning-end" value="22:00" placeholder="HH:MM" class="ml-1 rounded-lg bg-gray-100 p-2"></label>
+            <div class="grid grid-cols-2 gap-3 pt-4 text-xs font-semibold text-gray-700">
+              <label class="grid gap-1">Day starts (HH:MM) <input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter four digits, for example 0800. The colon is inserted automatically." aria-label="Day starts (24-hour HH:MM)" id="planning-start" value="08:00" placeholder="HH:MM" class="w-full rounded-lg bg-gray-100 p-2"></label>
+              <label class="grid gap-1">Day ends (HH:MM) <input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter four digits, for example 2200. The colon is inserted automatically." aria-label="Day ends (24-hour HH:MM)" id="planning-end" value="22:00" placeholder="HH:MM" class="w-full rounded-lg bg-gray-100 p-2"></label>
             </div>
             <div class="mt-4 grid gap-3 sm:grid-cols-2 text-xs font-semibold text-gray-700">
               <label class="grid gap-1">Starting location
@@ -342,7 +347,7 @@
               <div class="flex flex-wrap gap-2 mt-4">
                 <form id="delay-form" class="hidden w-full flex flex-wrap items-end gap-3 p-3 rounded-xl bg-amber-50 text-xs text-amber-900">
                   <label class="grid gap-1 font-semibold">Delay reported at
-                    <input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter time in 24-hour HH:MM format, for example 13:00." aria-label="Delay reported at (24-hour HH:MM)" id="delay-at" placeholder="HH:MM" required class="rounded-lg bg-white p-2">
+                    <input type="text" inputmode="numeric" maxlength="5" pattern="(?:[01][0-9]|2[0-3]):[0-5][0-9]" title="Enter four digits, for example 1300. The colon is inserted automatically." aria-label="Delay reported at (24-hour HH:MM)" id="delay-at" placeholder="HH:MM" required class="rounded-lg bg-white p-2">
                   </label>
                   <label class="grid gap-1 font-semibold">Delay in minutes
                     <input type="number" id="delay-minutes" required min="1" max="840" value="30" class="w-24 rounded-lg bg-white p-2">
@@ -362,7 +367,7 @@
   <!-- Navigation Options Modal -->
   <div id="nav-modal" class="hidden fixed inset-0 z-[100] flex items-center justify-center p-4">
     <div class="absolute inset-0 bg-black/30 backdrop-blur-md transition-opacity" onclick="window.closeNavModal()"></div>
-    <div class="relative pro-card rounded-[2.5rem] border border-white/90 p-8 w-full max-w-sm animate-fade-in ring-1 ring-black/10">
+    <div class="relative pro-card rounded-[2rem] sm:rounded-[2.5rem] border border-white/90 p-6 sm:p-8 w-full max-w-sm animate-fade-in ring-1 ring-black/10">
       <div class="flex items-center justify-between mb-6">
         <h3 class="font-bold text-gray-900 text-lg tracking-tight">
           Get Directions
@@ -440,6 +445,21 @@
     // Set this to the deployed Cloudflare Worker URL. Keep the ORS API key in the Worker secret only.
     const ROUTING_PROXY_URL = 'https://timetailor-routing.youheng5513.workers.dev';
     const ARRIVAL_BUFFER = 15;
+
+    const timeInputIds = ['task-window-start', 'task-window-end', 'task-deadline', 'task-start-time', 'planning-start', 'planning-end', 'delay-at'];
+    for (const id of timeInputIds) {
+      const input = document.getElementById(id);
+      input.addEventListener('input', () => {
+        const cursor = input.selectionStart ?? input.value.length;
+        const digitsBeforeCursor = input.value.slice(0, cursor).replace(/\D/g, '').length;
+        const digits = input.value.replace(/\D/g, '').slice(0, 4);
+        const formatted = digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+        if (input.value === formatted) return;
+        input.value = formatted;
+        const nextCursor = digitsBeforeCursor > 2 ? digitsBeforeCursor + 1 : digitsBeforeCursor;
+        input.setSelectionRange(nextCursor, nextCursor);
+      });
+    }
 
     const formatClock = value => {
       if (!value) return '';
