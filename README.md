@@ -6,7 +6,7 @@ TimeTailor is a daily planner for working students at the University of Technolo
 
 From the project directory, run `python3 -m http.server 3000` and open `http://localhost:3000/`.
 
-Choose **Try a sample day** to exercise the timetable, delay recovery and algorithm comparison with an editable example. The sample is temporary and never writes to Firebase. For saved plans, enable Email/Password authentication and Realtime Database in the Firebase project configured in `index.html`. Database rules must allow each signed-in student to read and write their own `tasks/{uid}` and `users/{uid}` records.
+Choose **Try a sample day** to exercise the timetable, delay recovery and algorithm comparison with an editable example. The sample is temporary and never writes to Firebase. It includes a weekly fixed commitment and opens the baseline comparison automatically. For saved plans, enable Email/Password authentication and Realtime Database in the Firebase project configured in `index.html`. Apply `database.rules.json` in Firebase Console → Realtime Database → Rules to restrict task data to its owner and reserve the user directory for admins.
 
 Run the scheduling regression tests with `node --test`.
 
@@ -28,8 +28,13 @@ Both location fields show matching saved addresses and campus presets as you typ
 
 Enter a starting location to include the first commute. Later trips start at the location of the previous activity. Recommended departure is the scheduled start of the travel block; it reserves estimated driving time plus a 15-minute arrival buffer. The first commute can precede the planning hours. The fallback drive time is editable and defaults to 15 minutes.
 
-For traffic-aware driving estimates, configure `GOOGLE_MAPS_API_KEY` in `index.html` with Maps JavaScript API, Places API (New) and Routes API. Restrict the browser key to the deployment referrers and required APIs. The app uses a traffic-aware driving matrix for one reference departure time near the first fixed commitment, and shows that reference in Malaysia time. It can show traffic-related slowdowns when Google supplies a non-traffic baseline. Unexpected delays may exceed the buffer, and the app does not identify individual incidents. Missing route data and sample days use the labeled fallback. Use Auto Pack to update the plan and traffic forecast.
+For traffic-aware driving estimates, configure the empty `GOOGLE_MAPS_API_KEY` constant in `index.html` with Maps JavaScript API, Places API (New) and Routes API. Restrict the browser key to the deployment referrers and required APIs. Until configured, the interface clearly reports that place suggestions are unavailable and uses the editable fallback drive time plus a 15-minute arrival buffer. With a key configured, the app uses a traffic-aware driving matrix for one reference departure time near the first fixed commitment, and shows that reference in Malaysia time. It can show traffic-related slowdowns when Google supplies a non-traffic baseline. Unexpected delays may exceed the buffer, and the app does not identify individual incidents. Missing route data and sample days use the labeled fallback. Use Auto Pack to update the plan and traffic forecast.
+
+## Time input
+
+All time fields use explicit English 24-hour `HH:MM` text (for example, `14:30`) so their appearance does not depend on the computer's language settings. Generated schedule times are displayed with English AM/PM.
 
 ## Research scope
 
 The sample case and regression tests use synthetic tasks. ATUS 2024 record selection, preprocessing, the planned semi-synthetic experiments and UTS participant UAT are separate research work. The comparison on the website evaluates the selected day under the supplied inputs.
+
