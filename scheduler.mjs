@@ -5,8 +5,9 @@ const REST_DURATION = 15;
 
 export const timeToMinutes = value => {
   if (!value) return null;
-  const [hours, minutes] = value.split(':').map(Number);
-  return hours * 60 + minutes;
+  const match = /^(?:([01]\d|2[0-3])):([0-5]\d)$/.exec(String(value));
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
 };
 
 function place(state, task, gap, travel) {
@@ -164,3 +165,4 @@ export function scheduleMetrics(result, tasks) {
     packing: flexibleTasks.length ? Math.round(100 * packed / flexibleTasks.length) : 0
   };
 }
+
