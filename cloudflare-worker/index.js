@@ -46,37 +46,61 @@ async function resolveLocation(label, coordinates, key) {
   return point;
 }
 
+
+async function photonAutocomplete(query) {
+  const search = new URL('https://photon.komoot.io/api/');
+  search.searchParams.set('q', query);
+  search.searchParams.set('lat', '2.29');
+  search.searchParams.set('lon', '111.83');
+  search.searchParams.set('limit', '6');
+  search.searchParams.set('lang', 'en');
+  const response = await fetch(search, {headers: {'Accept-Language': 'en'}});
+  if (!response.ok) return [];
+  const body = await response.json();
+  return (body.features || []).map(feature => {
+    const properties = feature.properties || {};
+    const label = [properties.name, properties.street, properties.city || properties.locality,
+      properties.state, properties.country].filter(Boolean).filter((part, index, all) => all.indexOf(part) === index).join(', ');
+    return {label, coordinates: feature.geometry?.coordinates};
+  }).filter(item => item.label && Array.isArray(item.coordinates));
+}
+
 export default {
   async fetch(request, env) {
     const requestOrigin = request.headers.get('Origin') || '';
     if (!ALLOWED_ORIGINS.has(requestOrigin)) return json({error: 'Origin not allowed.'}, 403);
     if (request.method === 'OPTIONS') return json({}, 204, requestOrigin);
-    if (!env.ORS_API_KEY) return json({error: 'Worker secret ORS_API_KEY is not configured.'}, 503, requestOrigin);
-
     const url = new URL(request.url);
     try {
       if (request.method === 'GET' && url.pathname.endsWith('/health')) {
-        return json({ready: true}, 200, requestOrigin);
+        return json({ready: true, placeSearch: true, routing: Boolean(env.ORS_API_KEY)}, 200, requestOrigin);
       }
 
       if (request.method === 'GET' && url.pathname.endsWith('/autocomplete')) {
         const query = (url.searchParams.get('q') || '').trim();
         if (query.length < 2 || query.length > 160) return json({features: []}, 200, requestOrigin);
-        const search = new URL(`${PELIAS_BASE}/autocomplete`);
-        search.searchParams.set('text', query);
-        search.searchParams.set('focus.point.lat', '2.29');
-        search.searchParams.set('focus.point.lon', '111.83');
-        search.searchParams.set('boundary.country', 'MYS');
-        search.searchParams.set('size', '6');
-        const response = await orsFetch(search, undefined, env.ORS_API_KEY);
-        if (!response.ok) return json({error: 'Place search is temporarily unavailable.'}, 502, requestOrigin);
-        const body = await response.json();
-        const features = (body.features || []).map(feature => ({
-          label: feature.properties?.label || feature.properties?.name,
-          coordinates: feature.geometry?.coordinates
-        })).filter(item => item.label && Array.isArray(item.coordinates));
+        let features = [];
+        if (env.ORS_API_KEY) {
+          const search = new URL(`${PELIAS_BASE}/autocomplete`);
+          search.searchParams.set('text', query);
+          search.searchParams.set('focus.point.lat', '2.29');
+          search.searchParams.set('focus.point.lon', '111.83');
+          search.searchParams.set('boundary.country', 'MYS');
+          search.searchParams.set('size', '6');
+          const response = await orsFetch(search, undefined, env.ORS_API_KEY);
+          if (response.ok) {
+            const body = await response.json();
+            features = (body.features || []).map(feature => ({
+              label: feature.properties?.label || feature.properties?.name,
+              coordinates: feature.geometry?.coordinates
+            })).filter(item => item.label && Array.isArray(item.coordinates));
+          }
+        }
+        if (!features.length) features = await photonAutocomplete(query);
         return json({features}, 200, requestOrigin);
       }
+
+      if (!env.ORS_API_KEY) return json({error: 'Worker secret ORS_API_KEY is not configured.'}, 503, requestOrigin);
 
       if (request.method === 'POST' && url.pathname.endsWith('/matrix')) {
         const body = await request.json();
