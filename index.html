@@ -721,7 +721,7 @@
 
       function show(options) {
         results.replaceChildren();
-        for (const [index, {address, coordinates}] of options.entries()) {
+        for (const [index, {address, coordinates, label, value}] of options.entries()) {
           const button = document.createElement('button');
           button.type = 'button';
           button.id = `${id}-option-${index}`;
@@ -729,14 +729,14 @@
           button.setAttribute('aria-selected', 'false');
           button.tabIndex = -1;
           button.className = 'block min-h-11 w-full border-b border-gray-100 px-3 py-2.5 text-left text-sm leading-5 hover:bg-sky-50 focus:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-400';
-          button.textContent = address;
+          button.textContent = label || address;
           button.addEventListener('focus', () => {
             for (const option of results.children) option.setAttribute('aria-selected', String(option === button));
             button.scrollIntoView({block: 'nearest'});
           });
           button.addEventListener('click', () => {
             if (coordinates) exactPlaces.set(address, coordinates);
-            input.value = address;
+            input.value = value || address;
             close();
             input.dispatchEvent(new Event('change', {bubbles: true}));
             input.focus();
@@ -785,6 +785,9 @@
               if (!feature.label || !feature.coordinates) continue;
               const key = feature.label.trim().toLowerCase();
               if (!options.has(key)) options.set(key, {address: feature.label, coordinates: feature.coordinates});
+            }
+            if (!options.size) {
+              options.set(`manual:${query.toLowerCase()}`, {address: query, label: `No place suggestions found. Use “${query}” anyway`, value: query});
             }
             show([...options.values()].slice(0, 20));
           } catch {
