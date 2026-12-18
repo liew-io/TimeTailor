@@ -710,6 +710,7 @@
       const results = document.getElementById(`${id}-results`);
       let revision = 0;
       let timer;
+      const searchSession = crypto.randomUUID();
 
       function close() {
         revision++;
@@ -721,7 +722,7 @@
 
       function show(options) {
         results.replaceChildren();
-        for (const [index, {address, coordinates, label, value}] of options.entries()) {
+        for (const [index, {address, coordinates, label, value, placeId, placeType}] of options.entries()) {
           const button = document.createElement('button');
           button.type = 'button';
           button.id = `${id}-option-${index}`;
@@ -734,9 +735,23 @@
             for (const option of results.children) option.setAttribute('aria-selected', String(option === button));
             button.scrollIntoView({block: 'nearest'});
           });
-          button.addEventListener('click', () => {
-            if (coordinates) exactPlaces.set(address, coordinates);
-            input.value = value || address;
+          button.addEventListener('click', async () => {
+            const selectionRevision = revision;
+            const selectedAddress = value || address;
+            if (coordinates) exactPlaces.set(selectedAddress, coordinates);
+            else if (placeId && placeType) {
+              button.disabled = true;
+              button.textContent = `${label || address} (loading location…)`;
+              try {
+                const detail = await routeProxy(`place-details?type=${encodeURIComponent(placeType)}&id=${encodeURIComponent(placeId)}&session=${encodeURIComponent(searchSession)}`);
+                if (selectionRevision !== revision) return;
+                if (Array.isArray(detail.coordinates)) exactPlaces.set(selectedAddress, detail.coordinates);
+              } catch {
+                if (selectionRevision !== revision) return;
+                locationFeedback.textContent = 'Place selected, but its map coordinates could not be loaded. Try another result or enter an address.';
+              }
+            }
+            input.value = selectedAddress;
             close();
             input.dispatchEvent(new Event('change', {bubbles: true}));
             input.focus();
@@ -773,18 +788,18 @@
           .sort((a, b) => Number(!a.normalized.startsWith(normalizedQuery)) - Number(!b.normalized.startsWith(normalizedQuery)))
           .map(({address}) => ({address}));
         show(local);
-        if (!ROUTING_PROXY_URL || query.length < 2) return;
+        if (!ROUTING_PROXY_URL || query.length < 3) return;
         const current = revision;
         timer = setTimeout(async () => {
           try {
             if (current !== revision) return;
-            const {features} = await routeProxy(`autocomplete?q=${encodeURIComponent(query)}`);
+            const {features} = await routeProxy(`autocomplete?q=${encodeURIComponent(query)}&session=${encodeURIComponent(searchSession)}`);
             if (current !== revision) return;
             const options = new Map(local.map(option => [option.address.trim().toLowerCase(), option]));
             for (const feature of features || []) {
               if (!feature.label || !feature.coordinates) continue;
               const key = feature.label.trim().toLowerCase();
-              if (!options.has(key)) options.set(key, {address: feature.label, coordinates: feature.coordinates});
+              if (!options.has(key)) options.set(key, {address: feature.label, coordinates: feature.coordinates, placeId: feature.placeId, placeType: feature.placeType});
             }
             if (!options.size) {
               options.set(`manual:${query.toLowerCase()}`, {address: query, label: `No place suggestions found. Use “${query}” anyway`, value: query});
