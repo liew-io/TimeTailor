@@ -30,6 +30,14 @@
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.12); border-radius: 99px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.25); }
+    #task-location-results, #starting-location-results {
+      max-height: 15rem;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      touch-action: pan-y;
+      scrollbar-width: thin;
+    }
     @media (max-width: 640px) {
       input:not([type="checkbox"]):not([type="radio"]), select, textarea { min-height: 44px; font-size: 16px; }
       button { min-height: 44px; touch-action: manipulation; }
@@ -237,9 +245,9 @@
                 <label class="block text-[11px] font-bold text-gray-400 uppercase tracking-wider ml-1">Location</label>
                 <div class="relative">
                   <i data-lucide="map-pin" class="w-4 h-4 text-gray-400 absolute left-4.5 top-1/2 -translate-y-1/2"></i>
-                  <input type="text" id="task-location" autocomplete="off" placeholder="Search for a place or address" aria-label="Task location" aria-controls="task-location-results"
+                  <input type="text" id="task-location" autocomplete="off" placeholder="Search for a place or address" aria-label="Task location" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="task-location-results"
                          class="w-full pl-11 pr-5 py-3.5 bg-black/[0.02] border border-black/[0.06] rounded-2xl focus:ring-2 focus:ring-blue-500/20 focus:border-[#0071E3] focus:bg-white outline-none text-sm text-gray-900 font-medium transition-all duration-200" required>
-                  <div id="task-location-results" class="hidden mt-1 rounded-xl border bg-white"></div>
+                  <div id="task-location-results" role="listbox" class="location-results hidden mt-1 rounded-xl border border-black/10 bg-white shadow-xl shadow-black/10"></div>
                 </div>
               </div>
 
@@ -315,13 +323,13 @@
             </div>
             <div class="mt-4 grid gap-3 sm:grid-cols-2 text-xs font-semibold text-gray-700">
               <label class="grid gap-1">Starting location
-                <input id="starting-location" type="text" autocomplete="off" aria-controls="starting-location-results" placeholder="Search for a place or address" class="rounded-lg bg-gray-100 p-2">
+                <input id="starting-location" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="starting-location-results" placeholder="Search for a place or address" class="rounded-lg bg-gray-100 p-2">
               </label>
               <label class="grid gap-1">Fallback drive time (min)
                 <input id="fallback-drive" type="number" min="1" max="600" value="15" class="rounded-lg bg-gray-100 p-2">
               </label>
             </div>
-            <div id="starting-location-results" class="hidden mt-1 rounded-xl border bg-white"></div>
+            <div id="starting-location-results" role="listbox" class="location-results hidden mt-1 rounded-xl border border-black/10 bg-white shadow-xl shadow-black/10"></div>
             <div class="mt-3 space-y-2 text-xs">
               <div class="flex flex-wrap gap-2">
                 <button type="button" id="use-gps" class="rounded-lg bg-sky-50 px-3 py-2 font-semibold text-sky-800">Use current location (GPS)</button>
@@ -708,15 +716,24 @@
         clearTimeout(timer);
         results.replaceChildren();
         results.classList.add('hidden');
+        input.setAttribute('aria-expanded', 'false');
       }
 
       function show(options) {
         results.replaceChildren();
-        for (const {address, coordinates} of options) {
+        for (const [index, {address, coordinates}] of options.entries()) {
           const button = document.createElement('button');
           button.type = 'button';
-          button.className = 'block w-full border-b border-gray-100 px-3 py-2 text-left text-sm hover:bg-sky-50 focus:bg-sky-50';
+          button.id = `${id}-option-${index}`;
+          button.setAttribute('role', 'option');
+          button.setAttribute('aria-selected', 'false');
+          button.tabIndex = -1;
+          button.className = 'block min-h-11 w-full border-b border-gray-100 px-3 py-2.5 text-left text-sm leading-5 hover:bg-sky-50 focus:bg-sky-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-sky-400';
           button.textContent = address;
+          button.addEventListener('focus', () => {
+            for (const option of results.children) option.setAttribute('aria-selected', String(option === button));
+            button.scrollIntoView({block: 'nearest'});
+          });
           button.addEventListener('click', () => {
             if (coordinates) exactPlaces.set(address, coordinates);
             input.value = address;
@@ -724,9 +741,23 @@
             input.dispatchEvent(new Event('change', {bubbles: true}));
             input.focus();
           });
+          button.addEventListener('keydown', event => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault();
+              const direction = event.key === 'ArrowDown' ? 1 : -1;
+              const next = button.parentElement.children[index + direction];
+              if (next) next.focus();
+              else if (direction < 0) input.focus();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              close();
+              input.focus();
+            }
+          });
           results.append(button);
         }
         results.classList.toggle('hidden', !options.length);
+        input.setAttribute('aria-expanded', String(options.length > 0));
       }
 
       input.addEventListener('input', () => {
@@ -734,9 +765,13 @@
         const query = input.value.trim();
         if (!query || parseCoordinates(query)) return;
         const saved = readAddresses();
+        const normalizedQuery = query.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase();
         const local = [...new Set([saved.home, ...saved.favorites, ...nearbyPresets])]
-          .filter(address => address.toLowerCase().includes(query.toLowerCase()))
-          .map(address => ({address}));
+          .filter(Boolean)
+          .map(address => ({address, normalized: address.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()}))
+          .filter(option => option.normalized.includes(normalizedQuery))
+          .sort((a, b) => Number(!a.normalized.startsWith(normalizedQuery)) - Number(!b.normalized.startsWith(normalizedQuery)))
+          .map(({address}) => ({address}));
         show(local);
         if (!ROUTING_PROXY_URL || query.length < 2) return;
         const current = revision;
@@ -745,12 +780,13 @@
             if (current !== revision) return;
             const {features} = await routeProxy(`autocomplete?q=${encodeURIComponent(query)}`);
             if (current !== revision) return;
-            const options = new Map(local.map(option => [option.address, option]));
+            const options = new Map(local.map(option => [option.address.trim().toLowerCase(), option]));
             for (const feature of features || []) {
               if (!feature.label || !feature.coordinates) continue;
-              options.set(feature.label, {address: feature.label, coordinates: feature.coordinates});
+              const key = feature.label.trim().toLowerCase();
+              if (!options.has(key)) options.set(key, {address: feature.label, coordinates: feature.coordinates});
             }
-            show([...options.values()].slice(0, 8));
+            show([...options.values()].slice(0, 20));
           } catch {
             if (current === revision) {
               locationFeedback.textContent = 'Live address search is unavailable. You can still enter an address.';
@@ -759,7 +795,11 @@
         }, 300);
       });
       input.addEventListener('keydown', event => {
-        if (event.key === 'Escape') close();
+        if (event.key === 'Escape' && !results.classList.contains('hidden')) close();
+        if (event.key === 'Enter' && !results.classList.contains('hidden') && results.firstElementChild) {
+          event.preventDefault();
+          (results.querySelector('[aria-selected="true"]') || results.firstElementChild).click();
+        }
         if (event.key === 'ArrowDown' && results.firstElementChild) {
           event.preventDefault();
           results.firstElementChild.focus();
